@@ -1,0 +1,8 @@
+{
+  "name": "Ghani Online Shop",
+  "description": "Luxury flagship smartphones, wearables, audio, and mobile electronics storefront with live inventory, customer order tracking, WhatsApp checkout, and admin management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

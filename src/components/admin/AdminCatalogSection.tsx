@@ -1,0 +1,1483 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Edit3,
+  Eye,
+  EyeOff,
+  ImagePlus,
+  Minus,
+  Package,
+  Plus,
+  Smartphone,
+  Star,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { useStore, type AdminModuleKey } from '../../context/StoreContext';
+import { STUDIO_GALLERY_IMAGES } from '../../data/seedCatalog';
+import type { Brand, Category, Product } from '../../types';
+import { ProductImage } from '../ProductVisual';
+
+interface AdminCatalogSectionProps {
+  mode: 'products' | 'add_mobile' | 'categories' | 'brands' | 'inventory' | 'reviews';
+  onNavigateTab?: (tab: AdminModuleKey) => void;
+  onRequestConfirm: (title: string, message: string, onConfirm: () => Promise<void>) => void;
+}
+
+const RAM_PRESETS = ['4GB', '6GB', '8GB', '12GB', '16GB', '24GB'];
+const STORAGE_PRESETS = ['64GB', '128GB', '256GB', '512GB', '1TB', '2TB'];
+const COLOR_PRESETS = [
+  'Obsidian Black',
+  'Natural Titanium',
+  'Titanium Silver',
+  'Desert Gold',
+  'Midnight Blue',
+  'Pearl White',
+];
+
+function parseCsvList(input: string): string[] {
+  return input
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function toggleChipValue(currentCsv: string, chip: string): string {
+  const list = parseCsvList(currentCsv);
+  const exists = list.some((item) => item.toLowerCase() === chip.toLowerCase());
+  const next = exists
+    ? list.filter((item) => item.toLowerCase() !== chip.toLowerCase())
+    : [...list, chip];
+  return next.join(', ');
+}
+
+export function AdminCatalogSection({
+  mode,
+  onNavigateTab,
+  onRequestConfirm,
+}: AdminCatalogSectionProps) {
+  const {
+    allProductsForAdmin,
+    allCategoriesForAdmin,
+    allBrandsForAdmin,
+    firestoreReviewsList,
+    saveProduct,
+    deleteProduct,
+    uploadProductImage,
+    saveCategory,
+    deleteCategory,
+    saveBrand,
+    deleteBrand,
+    deleteReview,
+    formatPrice,
+    notify,
+  } = useStore();
+
+  // Products & Inventory Filters
+  const [prodSearch, setProdSearch] = useState('');
+  const [prodCategoryFilter, setProdCategoryFilter] = useState('All');
+  const [invFilter, setInvFilter] = useState<'all' | 'low' | 'out' | 'published' | 'hidden'>('all');
+  const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
+  const [updatingStockId, setUpdatingStockId] = useState<string | null>(null);
+
+  // Shared Product / Add Mobile Form State
+  const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(null);
+  const [pName, setPName] = useState('');
+  const [pModelNumber, setPModelNumber] = useState('');
+  const [pBrand, setPBrand] = useState(allBrandsForAdmin[0]?.name || 'Apple');
+  const [useCustomBrand, setUseCustomBrand] = useState(false);
+  const [pCategory, setPCategory] = useState(allCategoriesForAdmin[0]?.name || 'Apple iPhone');
+  const [pDescription, setPDescription] = useState('');
+  const [pPurchasePrice, setPPurchasePrice] = useState('780');
+  const [pOriginalPrice, setPOriginalPrice] = useState('999');
+  const [pDiscountedPrice, setPDiscountedPrice] = useState('899');
+  const [pStock, setPStock] = useState('15');
+  const [pColors, setPColors] = useState('Obsidian Black, Natural Titanium');
+  const [pRam, setPRam] = useState('8GB, 12GB');
+  const [pStorage, setPStorage] = useState('256GB, 512GB');
+  const [pImages, setPImages] = useState<string[]>([STUDIO_GALLERY_IMAGES[0].url]);
+  const [pImageUrlInput, setPImageUrlInput] = useState('');
+  const [pSpecs, setPSpecs] = useState({
+    display: '',
+    processor: '',
+    ram: '',
+    camera: '',
+    battery: '',
+    connectivity: '',
+    warranty: '1 Year Official Warranty',
+  });
+  const [pFlags, setPFlags] = useState({
+    featured: false,
+    bestSeller: false,
+    newArrival: true,
+    trending: false,
+    specialOffer: false,
+    isActive: true,
+  });
+  const [uploadingImg, setUploadingImg] = useState(false);
+  const [savingProduct, setSavingProduct] = useState(false);
+
+  // Category Form
+  const [catName, setCatName] = useState('');
+  const [catDesc, setCatDesc] = useState('');
+  const [catOrder, setCatOrder] = useState('1');
+  const [catActive, setCatActive] = useState(true);
+  const [editingCatId, setEditingCatId] = useState<string | undefined>(undefined);
+
+  // Brand Form
+  const [brandName, setBrandName] = useState('');
+  const [brandCategory, setBrandCategory] = useState('Apple iPhone');
+  const [brandTagline, setBrandTagline] = useState('');
+  const [brandFeatured, setBrandFeatured] = useState(true);
+  const [brandActive, setBrandActive] = useState(true);
+  const [editingBrandId, setEditingBrandId] = useState<string | undefined>(undefined);
+
+  const resetFormToBlank = () => {
+    setEditingProduct(null);
+    setPName('');
+    setPModelNumber('');
+    setPBrand(allBrandsForAdmin[0]?.name || 'Apple');
+    setUseCustomBrand(false);
+    setPCategory(allCategoriesForAdmin[0]?.name || 'Apple iPhone');
+    setPDescription('');
+    setPPurchasePrice('780');
+    setPOriginalPrice('999');
+    setPDiscountedPrice('899');
+    setPStock('15');
+    setPColors('Obsidian Black, Natural Titanium');
+    setPRam('8GB, 12GB');
+    setPStorage('256GB, 512GB');
+    setPImages([STUDIO_GALLERY_IMAGES[0].url]);
+    setPImageUrlInput('');
+    setPSpecs({
+      display: '',
+      processor: '',
+      ram: '',
+      camera: '',
+      battery: '',
+      connectivity: '',
+      warranty: '1 Year Official Warranty',
+    });
+    setPFlags({
+      featured: false,
+      bestSeller: false,
+      newArrival: true,
+      trending: false,
+      specialOffer: false,
+      isActive: true,
+    });
+  };
+
+  // Ensure blank slate whenever entering dedicated 'add_mobile' mode from another product edit
+  React.useEffect(() => {
+    if (mode === 'add_mobile') {
+      resetFormToBlank();
+    }
+  }, [mode]);
+
+  const openNewProductModal = () => {
+    resetFormToBlank();
+    setEditingProduct({});
+  };
+
+  const openEditProductModal = (prod: Product) => {
+    setEditingProduct(prod);
+    setPName(prod.name);
+    setPModelNumber(prod.modelNumber || '');
+    const knownBrand = allBrandsForAdmin.some(
+      (b) => b.name.toLowerCase() === prod.brand.toLowerCase()
+    );
+    setUseCustomBrand(!knownBrand);
+    setPBrand(prod.brand);
+    setPCategory(prod.category);
+    setPDescription(prod.description);
+    setPPurchasePrice(prod.purchasePrice !== undefined ? String(prod.purchasePrice) : '');
+    setPOriginalPrice(String(prod.originalPrice));
+    setPDiscountedPrice(String(prod.discountedPrice));
+    setPStock(String(prod.stock));
+    setPColors(prod.colors.join(', '));
+    setPRam((prod.ramOptions || []).join(', '));
+    setPStorage(prod.storageOptions.join(', '));
+    setPImages(prod.images.length > 0 ? prod.images : [STUDIO_GALLERY_IMAGES[0].url]);
+    setPSpecs({
+      display: prod.specifications.display || '',
+      processor: prod.specifications.processor || '',
+      ram: prod.specifications.ram || '',
+      camera: prod.specifications.camera || '',
+      battery: prod.specifications.battery || '',
+      connectivity: prod.specifications.connectivity || '',
+      warranty: prod.specifications.warranty || '1 Year Official Warranty',
+    });
+    setPFlags({
+      featured: prod.featured,
+      bestSeller: prod.bestSeller,
+      newArrival: prod.newArrival,
+      trending: prod.trending,
+      specialOffer: prod.specialOffer,
+      isActive: prod.isActive,
+    });
+  };
+
+  const handleMultiImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setUploadingImg(true);
+    let uploadedCount = 0;
+    try {
+      for (const file of files.slice(0, 8)) {
+        const url = await uploadProductImage(file, editingProduct?.id || 'mobiles');
+        setPImages((prev) => [...prev.slice(0, 7), url]);
+        uploadedCount += 1;
+      }
+      if (uploadedCount > 0) {
+        notify(`${uploadedCount} image${uploadedCount > 1 ? 's' : ''} uploaded.`, 'success');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Storage upload failed.';
+      notify(
+        `Upload note: ${msg} — you can also paste an HTTPS image URL or pick a studio visual below.`,
+        'error'
+      );
+    } finally {
+      setUploadingImg(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveProductSubmit = async (e: React.FormEvent, stayOnPage = false) => {
+    e.preventDefault();
+    setSavingProduct(true);
+    const cleanedSpecs: Record<string, string> = {};
+    Object.entries(pSpecs).forEach(([k, v]) => {
+      if (v.trim()) cleanedSpecs[k] = v.trim();
+    });
+    const parsedRam = parseCsvList(pRam);
+    if (!cleanedSpecs.ram && parsedRam.length > 0) {
+      cleanedSpecs.ram = parsedRam.join(' / ');
+    }
+
+    const parsedOriginal = Math.max(1, Number(pOriginalPrice) || 100);
+    const parsedDiscounted =
+      pDiscountedPrice.trim() === '' ? parsedOriginal : Math.max(0, Number(pDiscountedPrice) || 0);
+    const parsedPurchase = pPurchasePrice.trim() === '' ? undefined : Math.max(0, Number(pPurchasePrice) || 0);
+
+    await saveProduct({
+      id: editingProduct?.id,
+      name: pName.trim(),
+      modelNumber: pModelNumber.trim() || undefined,
+      brand: pBrand.trim() || 'Apple',
+      category: pCategory,
+      description: pDescription.trim(),
+      purchasePrice: parsedPurchase,
+      originalPrice: parsedOriginal,
+      discountedPrice: parsedDiscounted,
+      stock: Math.max(0, Number(pStock) || 0),
+      images: pImages.length > 0 ? pImages : [STUDIO_GALLERY_IMAGES[0].url],
+      specifications: cleanedSpecs,
+      colors: parseCsvList(pColors),
+      ramOptions: parsedRam,
+      storageOptions: parseCsvList(pStorage),
+      rating: editingProduct?.rating ?? 4.9,
+      reviewCount: editingProduct?.reviewCount ?? 1,
+      ...pFlags,
+    });
+    setSavingProduct(false);
+
+    if (mode === 'add_mobile') {
+      resetFormToBlank();
+      if (!stayOnPage && onNavigateTab) {
+        onNavigateTab('products');
+      }
+    } else {
+      setEditingProduct(null);
+    }
+  };
+
+  const filteredProducts = useMemo(() => {
+    const q = prodSearch.trim().toLowerCase();
+    return allProductsForAdmin.filter((p) => {
+      if (prodCategoryFilter !== 'All' && p.category !== prodCategoryFilter) return false;
+      if (q && !`${p.name} ${p.modelNumber || ''} ${p.brand} ${p.category}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [allProductsForAdmin, prodSearch, prodCategoryFilter]);
+
+  const inventoryItems = useMemo(() => {
+    const q = prodSearch.trim().toLowerCase();
+    return allProductsForAdmin.filter((p) => {
+      if (invFilter === 'low' && !(p.stock > 0 && p.stock <= 5)) return false;
+      if (invFilter === 'out' && p.stock > 0) return false;
+      if (invFilter === 'published' && !p.isActive) return false;
+      if (invFilter === 'hidden' && p.isActive) return false;
+      if (q && !`${p.name} ${p.modelNumber || ''} ${p.brand} ${p.category}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [allProductsForAdmin, prodSearch, invFilter]);
+
+  const inventorySummary = useMemo(() => {
+    const totalUnits = allProductsForAdmin.reduce((s, p) => s + (p.stock || 0), 0);
+    const outOfStock = allProductsForAdmin.filter((p) => p.stock <= 0).length;
+    const lowStock = allProductsForAdmin.filter((p) => p.stock > 0 && p.stock <= 5).length;
+    const retailValue = allProductsForAdmin.reduce(
+      (s, p) => s + (p.stock || 0) * (p.discountedPrice || 0),
+      0
+    );
+    return { totalUnits, outOfStock, lowStock, retailValue };
+  }, [allProductsForAdmin]);
+
+  const renderProductFormFields = () => {
+    const origNum = Number(pOriginalPrice) || 0;
+    const discNum = Number(pDiscountedPrice) || 0;
+    const costNum = Number(pPurchasePrice) || 0;
+    const discountPct = origNum > 0 && discNum < origNum ? Math.round(((origNum - discNum) / origNum) * 100) : 0;
+    const margin = discNum > 0 && costNum > 0 ? discNum - costNum : null;
+
+    return (
+      <>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-semibold mb-1">Mobile / Product Name *</label>
+            <input
+              type="text"
+              required
+              value={pName}
+              onChange={(e) => setPName(e.target.value)}
+              placeholder="e.g. iPhone 16 Pro Max, Galaxy S25 Ultra"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1">Model Number</label>
+            <input
+              type="text"
+              value={pModelNumber}
+              onChange={(e) => setPModelNumber(e.target.value)}
+              placeholder="e.g. A3296 / SM-S938B"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm font-mono"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-semibold">Brand *</label>
+              <button
+                type="button"
+                onClick={() => setUseCustomBrand((v) => !v)}
+                className="text-[11px] font-medium text-[#9E7D38] hover:underline cursor-pointer"
+              >
+                {useCustomBrand ? 'Choose Existing' : '+ Custom Brand'}
+              </button>
+            </div>
+            {useCustomBrand || allBrandsForAdmin.length === 0 ? (
+              <input
+                type="text"
+                required
+                value={pBrand}
+                onChange={(e) => setPBrand(e.target.value)}
+                placeholder="Enter brand name"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+              />
+            ) : (
+              <select
+                value={pBrand}
+                onChange={(e) => setPBrand(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm bg-white"
+              >
+                {allBrandsForAdmin.map((b) => (
+                  <option key={b.id} value={b.name}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1">Category *</label>
+            <select
+              value={pCategory}
+              onChange={(e) => setPCategory(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm bg-white"
+            >
+              {allCategoriesForAdmin.map((c) => (
+                <option key={c.id} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1">Available Quantity (Stock) *</label>
+            <input
+              type="number"
+              required
+              min={0}
+              value={pStock}
+              onChange={(e) => setPStock(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            />
+          </div>
+
+          {/* Pricing Section */}
+          <div>
+            <label className="block text-xs font-semibold mb-1">Purchase Price (Cost)</label>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              value={pPurchasePrice}
+              onChange={(e) => setPPurchasePrice(e.target.value)}
+              placeholder="Wholesale / Cost"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Selling Price (Regular) *</label>
+            <input
+              type="number"
+              required
+              min={1}
+              step="any"
+              value={pOriginalPrice}
+              onChange={(e) => setPOriginalPrice(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">
+              Discount Price (Live Price){' '}
+              {discountPct > 0 && (
+                <span className="text-emerald-700 font-semibold">(-{discountPct}%)</span>
+              )}
+            </label>
+            <input
+              type="number"
+              required
+              min={0}
+              step="any"
+              value={pDiscountedPrice}
+              onChange={(e) => setPDiscountedPrice(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            />
+            {margin !== null && (
+              <p className="text-[11px] text-[#71717A] mt-1">
+                Est. profit per unit:{' '}
+                <span className={margin >= 0 ? 'text-emerald-700 font-semibold' : 'text-red-600 font-semibold'}>
+                  {formatPrice(margin)}
+                </span>
+              </p>
+            )}
+          </div>
+
+          <div className="sm:col-span-2 lg:col-span-3">
+            <label className="block text-xs font-semibold mb-1">Description *</label>
+            <textarea
+              required
+              minLength={5}
+              rows={3}
+              value={pDescription}
+              onChange={(e) => setPDescription(e.target.value)}
+              placeholder="Highlight key flagship features, camera system, processor, and warranty details..."
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            />
+          </div>
+        </div>
+
+        {/* RAM, Storage & Color Variants */}
+        <div className="pt-4 border-t border-[#E7E5DF] grid lg:grid-cols-3 gap-5">
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold">RAM Options</label>
+            <div className="flex flex-wrap gap-1.5">
+              {RAM_PRESETS.map((ram) => {
+                const active = parseCsvList(pRam).some((r) => r.toLowerCase() === ram.toLowerCase());
+                return (
+                  <button
+                    key={ram}
+                    type="button"
+                    onClick={() => setPRam((prev) => toggleChipValue(prev, ram))}
+                    className={`px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer ${
+                      active
+                        ? 'bg-[#111113] text-[#DFBE6F] border-[#111113]'
+                        : 'bg-[#FAFAFA] text-[#52525B] border-[#E7E5DF]'
+                    }`}
+                  >
+                    {ram}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              type="text"
+              value={pRam}
+              onChange={(e) => setPRam(e.target.value)}
+              placeholder="e.g. 8GB, 12GB, 16GB"
+              className="w-full px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold">Storage Options</label>
+            <div className="flex flex-wrap gap-1.5">
+              {STORAGE_PRESETS.map((st) => {
+                const active = parseCsvList(pStorage).some(
+                  (s) => s.toLowerCase() === st.toLowerCase()
+                );
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setPStorage((prev) => toggleChipValue(prev, st))}
+                    className={`px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer ${
+                      active
+                        ? 'bg-[#111113] text-[#DFBE6F] border-[#111113]'
+                        : 'bg-[#FAFAFA] text-[#52525B] border-[#E7E5DF]'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              type="text"
+              value={pStorage}
+              onChange={(e) => setPStorage(e.target.value)}
+              placeholder="e.g. 128GB, 256GB, 512GB"
+              className="w-full px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold">Color Options</label>
+            <div className="flex flex-wrap gap-1.5">
+              {COLOR_PRESETS.map((clr) => {
+                const active = parseCsvList(pColors).some(
+                  (c) => c.toLowerCase() === clr.toLowerCase()
+                );
+                return (
+                  <button
+                    key={clr}
+                    type="button"
+                    onClick={() => setPColors((prev) => toggleChipValue(prev, clr))}
+                    className={`px-2.5 py-1 rounded text-[11px] font-medium border cursor-pointer ${
+                      active
+                        ? 'bg-[#111113] text-white border-[#111113]'
+                        : 'bg-[#FAFAFA] text-[#52525B] border-[#E7E5DF]'
+                    }`}
+                  >
+                    {clr}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              type="text"
+              value={pColors}
+              onChange={(e) => setPColors(e.target.value)}
+              placeholder="e.g. Natural Titanium, Black"
+              className="w-full px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+            />
+          </div>
+        </div>
+
+        {/* Multi-Image Upload & Gallery */}
+        <div className="pt-4 border-t border-[#E7E5DF] space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#71717A]">
+            Product Images ({pImages.length}/8)
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {pImages.map((img, i) => (
+              <div
+                key={`${img}-${i}`}
+                className="relative w-18 h-14 rounded-lg overflow-hidden border border-[#E7E5DF]"
+              >
+                <ProductImage src={img} alt={`Preview ${i + 1}`} />
+                <button
+                  type="button"
+                  onClick={() => setPImages((prev) => prev.filter((_, idx) => idx !== i))}
+                  className="absolute top-0.5 right-0.5 bg-black/75 text-white rounded-full p-0.5 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-2 items-center">
+            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#F4F3EF] border border-[#E7E5DF] text-xs font-medium cursor-pointer hover:bg-[#ECEAE2]">
+              <Upload className="w-3.5 h-3.5" />
+              {uploadingImg ? 'Uploading...' : 'Upload Multiple Images'}
+              <input
+                type="file"
+                multiple
+                accept="image/*"
+                onChange={handleMultiImageUpload}
+                className="hidden"
+              />
+            </label>
+            <input
+              type="url"
+              value={pImageUrlInput}
+              onChange={(e) => setPImageUrlInput(e.target.value)}
+              placeholder="Or paste HTTPS image URL..."
+              className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (pImageUrlInput.trim()) {
+                  setPImages((prev) => [...prev.slice(0, 7), pImageUrlInput.trim()]);
+                  setPImageUrlInput('');
+                }
+              }}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#111113] text-white text-xs font-medium cursor-pointer"
+            >
+              <ImagePlus className="w-3.5 h-3.5" />
+              Add URL
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {STUDIO_GALLERY_IMAGES.map((g) => (
+              <button
+                key={g.url}
+                type="button"
+                onClick={() =>
+                  setPImages((prev) => (prev.includes(g.url) ? prev : [...prev.slice(0, 7), g.url]))
+                }
+                className="px-2.5 py-1 rounded border border-[#E7E5DF] text-[11px] text-[#52525B] hover:border-[#C69C46] cursor-pointer"
+              >
+                + {g.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Technical Specifications */}
+        <div className="pt-4 border-t border-[#E7E5DF]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#71717A] mb-3">
+            Technical Specifications
+          </p>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {Object.entries(pSpecs).map(([key, val]) => (
+              <div key={key}>
+                <label className="block text-xs font-semibold capitalize mb-1">{key}</label>
+                <input
+                  type="text"
+                  value={val}
+                  onChange={(e) => setPSpecs((prev) => ({ ...prev, [key]: e.target.value }))}
+                  placeholder={
+                    key === 'display'
+                      ? 'e.g. 6.9" LTPO OLED 120Hz'
+                      : key === 'processor'
+                      ? 'e.g. A18 Pro / Snapdragon 8 Elite'
+                      : key === 'camera'
+                      ? 'e.g. 48MP Triple ProRAW'
+                      : key === 'battery'
+                      ? 'e.g. 5000mAh 45W Fast Charge'
+                      : ''
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Merchandising & Visibility Flags */}
+        <div className="pt-4 border-t border-[#E7E5DF] flex flex-wrap items-center gap-4 text-xs font-medium">
+          {(
+            [
+              ['isActive', 'Publish Immediately on Live Website'],
+              ['featured', 'Featured'],
+              ['bestSeller', 'Best Seller'],
+              ['newArrival', 'New Arrival'],
+              ['trending', 'Trending'],
+              ['specialOffer', 'Special Offer'],
+            ] as const
+          ).map(([k, label]) => (
+            <label key={k} className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={pFlags[k]}
+                onChange={(e) => setPFlags((prev) => ({ ...prev, [k]: e.target.checked }))}
+              />
+              <span className={k === 'isActive' ? 'font-semibold text-emerald-800' : ''}>
+                {label}
+              </span>
+            </label>
+          ))}
+        </div>
+      </>
+    );
+  };
+
+  // ==================== 3. ADD NEW MOBILE (DEDICATED FORM) ====================
+  if (mode === 'add_mobile') {
+    return (
+      <form
+        onSubmit={(e) => void handleSaveProductSubmit(e, false)}
+        className="bg-white border border-[#E7E5DF] rounded-2xl p-6 sm:p-8 space-y-6 max-w-5xl"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#E7E5DF]">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#111113] text-[#DFBE6F] flex items-center justify-center">
+              <Smartphone className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-xl font-semibold text-[#111113]">
+                Add New Mobile or Electronics Product
+              </h2>
+              <p className="text-xs text-[#71717A]">
+                Published items immediately go live on your Ghani Online Shop storefront.
+              </p>
+            </div>
+          </div>
+          {onNavigateTab && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('products')}
+              className="px-3.5 py-2 rounded-lg border border-[#E7E5DF] text-xs font-semibold text-[#52525B] hover:text-[#111113] cursor-pointer"
+            >
+              View All Products ({allProductsForAdmin.length})
+            </button>
+          )}
+        </div>
+
+        {renderProductFormFields()}
+
+        <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-[#E7E5DF]">
+          <button
+            type="button"
+            onClick={resetFormToBlank}
+            className="px-4 py-2.5 rounded-lg border border-[#E7E5DF] text-xs font-medium cursor-pointer"
+          >
+            Reset Form
+          </button>
+          <button
+            type="button"
+            disabled={savingProduct}
+            onClick={(e) => {
+              const form = e.currentTarget.form;
+              if (form && form.reportValidity()) {
+                void handleSaveProductSubmit(e as unknown as React.FormEvent, true);
+              }
+            }}
+            className="px-5 py-2.5 rounded-lg border border-[#111113] text-xs font-semibold text-[#111113] hover:bg-[#F4F3EF] cursor-pointer"
+          >
+            Save &amp; Add Another
+          </button>
+          <button
+            type="submit"
+            disabled={savingProduct}
+            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#111113] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
+          >
+            <Check className="w-4 h-4 text-[#DFBE6F]" />
+            {savingProduct ? 'Publishing...' : 'Save & Publish Mobile'}
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  // ==================== REVIEWS MODERATION ====================
+  if (mode === 'reviews') {
+    return (
+      <div className="bg-white border border-[#E7E5DF] rounded-2xl divide-y divide-[#F4F3EF]">
+        {firestoreReviewsList.length === 0 ? (
+          <p className="p-10 text-center text-sm text-[#71717A]">
+            No customer-submitted reviews in Firestore yet.
+          </p>
+        ) : (
+          firestoreReviewsList.map((rev) => (
+            <div key={rev.id} className="p-5 flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-[#111113] flex items-center gap-2">
+                  <span>{rev.authorName}</span>
+                  <span className="inline-flex items-center gap-1 text-xs text-[#9E7D38]">
+                    <Star className="w-3.5 h-3.5 fill-[#C69C46] text-[#C69C46]" />
+                    {rev.rating}.0 / 5
+                  </span>
+                </p>
+                <p className="text-xs text-[#71717A] mb-1">Product ID: {rev.productId}</p>
+                <p className="text-sm text-[#3F3F46]">{rev.comment}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onRequestConfirm(
+                    'Delete Customer Review',
+                    `Remove review by ${rev.authorName}?`,
+                    () => deleteReview(rev.id)
+                  )
+                }
+                className="p-2 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                aria-label="Delete review"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+    );
+  }
+
+  // ==================== 4. CATEGORIES MANAGEMENT ====================
+  if (mode === 'categories') {
+    return (
+      <div className="grid lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-7 bg-white border border-[#E7E5DF] rounded-2xl divide-y divide-[#F4F3EF]">
+          {allCategoriesForAdmin.map((c) => (
+            <div key={c.id} className="p-4 flex items-center justify-between gap-4">
+              <div>
+                <p className="font-semibold text-sm text-[#111113]">
+                  {c.displayOrder}. {c.name}{' '}
+                  {!c.isActive && <span className="text-xs text-red-600">(Hidden)</span>}
+                </p>
+                <p className="text-xs text-[#71717A]">{c.description}</p>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCatId(c.id);
+                    setCatName(c.name);
+                    setCatDesc(c.description);
+                    setCatOrder(String(c.displayOrder));
+                    setCatActive(c.isActive);
+                  }}
+                  className="p-2 rounded-lg hover:bg-[#F4F3EF] cursor-pointer"
+                >
+                  <Edit3 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onRequestConfirm(
+                      'Delete Category',
+                      `Delete category "${c.name}"?`,
+                      () => deleteCategory(c.id)
+                    )
+                  }
+                  className="p-2 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            await saveCategory({
+              id: editingCatId,
+              name: catName,
+              slug: catName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+              description: catDesc,
+              displayOrder: Number(catOrder) || 1,
+              isActive: catActive,
+            } as Omit<Category, 'createdAt' | 'updatedAt'>);
+            setEditingCatId(undefined);
+            setCatName('');
+            setCatDesc('');
+            setCatActive(true);
+          }}
+          className="lg:col-span-5 bg-white border border-[#E7E5DF] rounded-2xl p-6 space-y-4"
+        >
+          <h2 className="font-display text-lg font-semibold text-[#111113]">
+            {editingCatId ? 'Edit Category' : 'Add Category'}
+          </h2>
+          <input
+            type="text"
+            required
+            value={catName}
+            onChange={(e) => setCatName(e.target.value)}
+            placeholder="Category Name"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+          />
+          <input
+            type="text"
+            value={catDesc}
+            onChange={(e) => setCatDesc(e.target.value)}
+            placeholder="Short description"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+          />
+          <input
+            type="number"
+            min={1}
+            value={catOrder}
+            onChange={(e) => setCatOrder(e.target.value)}
+            placeholder="Display order"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+          />
+          <label className="flex items-center gap-2 text-xs font-medium">
+            <input
+              type="checkbox"
+              checked={catActive}
+              onChange={(e) => setCatActive(e.target.checked)}
+            />
+            Category Published on Storefront
+          </label>
+          <div className="flex gap-2">
+            {editingCatId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingCatId(undefined);
+                  setCatName('');
+                  setCatDesc('');
+                }}
+                className="px-4 py-3 rounded-lg border border-[#E7E5DF] text-xs font-medium cursor-pointer"
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              type="submit"
+              className="flex-1 py-3 rounded-lg bg-[#111113] text-white text-sm font-semibold hover:bg-[#27272A] cursor-pointer"
+            >
+              Save Category
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  // ==================== 5. BRANDS MANAGEMENT ====================
+  if (mode === 'brands') {
+    return (
+      <div className="grid lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-7 bg-white border border-[#E7E5DF] rounded-2xl divide-y divide-[#F4F3EF]">
+          {allBrandsForAdmin.map((br) => (
+            <div key={br.id} className="p-4 flex items-center justify-between gap-4">
+              <div>
+                <p className="font-semibold text-sm text-[#111113]">
+                  {br.name}{' '}
+                  <span className="text-xs font-normal text-[#71717A]">· {br.tagline}</span>
+                </p>
+                <p className="text-xs text-[#71717A]">
+                  Category: {br.category} · {br.isFeatured ? 'Featured on Homepage' : 'Standard'} ·{' '}
+                  {br.isActive ? 'Active' : 'Hidden'}
+                </p>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBrandId(br.id);
+                    setBrandName(br.name);
+                    setBrandCategory(br.category);
+                    setBrandTagline(br.tagline);
+                    setBrandFeatured(br.isFeatured);
+                    setBrandActive(br.isActive);
+                  }}
+                  className="p-2 rounded-lg hover:bg-[#F4F3EF] cursor-pointer"
+                >
+                  <Edit3 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onRequestConfirm(
+                      'Delete Brand',
+                      `Remove brand "${br.name}"?`,
+                      () => deleteBrand(br.id)
+                    )
+                  }
+                  className="p-2 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            await saveBrand({
+              id: editingBrandId,
+              name: brandName,
+              category: brandCategory,
+              tagline: brandTagline,
+              isFeatured: brandFeatured,
+              isActive: brandActive,
+            } as Omit<Brand, 'createdAt' | 'updatedAt'>);
+            setEditingBrandId(undefined);
+            setBrandName('');
+            setBrandTagline('');
+          }}
+          className="lg:col-span-5 bg-white border border-[#E7E5DF] rounded-2xl p-6 space-y-4"
+        >
+          <h2 className="font-display text-lg font-semibold text-[#111113]">
+            {editingBrandId ? 'Edit Brand' : 'Add Brand'}
+          </h2>
+          <input
+            type="text"
+            required
+            value={brandName}
+            onChange={(e) => setBrandName(e.target.value)}
+            placeholder="Brand Name (e.g. Apple, Samsung, Google)"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+          />
+          <input
+            type="text"
+            value={brandTagline}
+            onChange={(e) => setBrandTagline(e.target.value)}
+            placeholder="Tagline (e.g. Titanium & Silicon)"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+          />
+          <input
+            type="text"
+            value={brandCategory}
+            onChange={(e) => setBrandCategory(e.target.value)}
+            placeholder="Primary Category"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+          />
+          <div className="flex flex-wrap gap-4 text-xs font-medium">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={brandFeatured}
+                onChange={(e) => setBrandFeatured(e.target.checked)}
+              />
+              Featured on Homepage
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={brandActive}
+                onChange={(e) => setBrandActive(e.target.checked)}
+              />
+              Active
+            </label>
+          </div>
+          <div className="flex gap-2">
+            {editingBrandId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingBrandId(undefined);
+                  setBrandName('');
+                  setBrandTagline('');
+                }}
+                className="px-4 py-3 rounded-lg border border-[#E7E5DF] text-xs font-medium cursor-pointer"
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              type="submit"
+              className="flex-1 py-3 rounded-lg bg-[#111113] text-white text-sm font-semibold hover:bg-[#27272A] cursor-pointer"
+            >
+              Save Brand
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  // ==================== 6. INVENTORY MANAGEMENT ====================
+  if (mode === 'inventory') {
+    const commitStockUpdate = async (prod: Product, nextStock: number) => {
+      const clamped = Math.max(0, Math.floor(nextStock));
+      setUpdatingStockId(prod.id);
+      await saveProduct({ ...prod, stock: clamped });
+      setStockDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[prod.id];
+        return copy;
+      });
+      setUpdatingStockId(null);
+    };
+
+    return (
+      <div className="space-y-5">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="bg-white border border-[#E7E5DF] rounded-2xl p-4">
+            <p className="text-xs uppercase tracking-wider text-[#71717A]">Total Stock Units</p>
+            <p className="font-display text-2xl font-semibold text-[#111113] mt-1 tabular-nums">
+              {inventorySummary.totalUnits}
+            </p>
+          </div>
+          <div className="bg-white border border-[#E7E5DF] rounded-2xl p-4">
+            <p className="text-xs uppercase tracking-wider text-[#71717A]">Inventory Retail Value</p>
+            <p className="font-display text-2xl font-semibold text-[#111113] mt-1 tabular-nums">
+              {formatPrice(inventorySummary.retailValue)}
+            </p>
+          </div>
+          <div className="bg-white border border-[#E7E5DF] rounded-2xl p-4">
+            <p className="text-xs uppercase tracking-wider text-amber-700">Low Stock (&le; 5)</p>
+            <p className="font-display text-2xl font-semibold text-amber-700 mt-1 tabular-nums">
+              {inventorySummary.lowStock}
+            </p>
+          </div>
+          <div className="bg-white border border-[#E7E5DF] rounded-2xl p-4">
+            <p className="text-xs uppercase tracking-wider text-red-600">Out of Stock</p>
+            <p className="font-display text-2xl font-semibold text-red-600 mt-1 tabular-nums">
+              {inventorySummary.outOfStock}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <input
+            type="text"
+            value={prodSearch}
+            onChange={(e) => setProdSearch(e.target.value)}
+            placeholder="Search SKU, mobile name, or model #..."
+            className="w-full sm:w-72 px-4 py-2.5 rounded-lg bg-white border border-[#E7E5DF] text-sm"
+          />
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ['all', 'All Items'],
+                ['low', 'Low Stock'],
+                ['out', 'Out of Stock'],
+                ['published', 'Published'],
+                ['hidden', 'Hidden'],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setInvFilter(k)}
+                className={`px-3 py-2 rounded-lg text-xs font-semibold border cursor-pointer ${
+                  invFilter === k
+                    ? 'bg-[#111113] text-white border-[#111113]'
+                    : 'bg-white text-[#52525B] border-[#E7E5DF]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="bg-white border border-[#E7E5DF] rounded-2xl overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-[#FAFAFA] border-b border-[#E7E5DF] text-xs uppercase text-[#71717A]">
+              <tr>
+                <th className="py-3.5 px-4">Product</th>
+                <th className="py-3.5 px-4">Model / Brand</th>
+                <th className="py-3.5 px-4">Unit Price</th>
+                <th className="py-3.5 px-4">Stock Level</th>
+                <th className="py-3.5 px-4">Adjust Quantity</th>
+                <th className="py-3.5 px-4 text-right">Visibility</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F4F3EF]">
+              {inventoryItems.map((prod) => {
+                const draftVal = stockDrafts[prod.id] ?? String(prod.stock);
+                const dirty = draftVal !== String(prod.stock);
+                return (
+                  <tr key={prod.id} className="hover:bg-[#FAFAFA]">
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-11 h-9 rounded-lg overflow-hidden bg-[#F4F3EF] shrink-0">
+                          <ProductImage src={prod.images[0]} alt={prod.name} />
+                        </div>
+                        <span className="font-semibold text-[#111113]">{prod.name}</span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-xs text-[#52525B]">
+                      {prod.brand} {prod.modelNumber ? `· ${prod.modelNumber}` : ''}
+                    </td>
+                    <td className="py-3.5 px-4 tabular-nums font-medium">
+                      {formatPrice(prod.discountedPrice)}
+                    </td>
+                    <td className="py-3.5 px-4 text-xs">
+                      {prod.stock <= 0 ? (
+                        <span className="inline-flex items-center gap-1 font-semibold text-red-600">
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          Out of Stock
+                        </span>
+                      ) : prod.stock <= 5 ? (
+                        <span className="font-semibold text-amber-700">{prod.stock} Low Stock</span>
+                      ) : (
+                        <span className="font-semibold text-emerald-700">{prod.stock} In Stock</span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={updatingStockId === prod.id || prod.stock <= 0}
+                          onClick={() => void commitStockUpdate(prod, prod.stock - 1)}
+                          className="p-1.5 rounded border border-[#E7E5DF] bg-white hover:bg-[#F4F3EF] cursor-pointer"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          value={draftVal}
+                          onChange={(e) =>
+                            setStockDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
+                          }
+                          className="w-16 px-2 py-1 rounded border border-[#E7E5DF] text-xs text-center tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          disabled={updatingStockId === prod.id}
+                          onClick={() => void commitStockUpdate(prod, prod.stock + 1)}
+                          className="p-1.5 rounded border border-[#E7E5DF] bg-white hover:bg-[#F4F3EF] cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                        {dirty && (
+                          <button
+                            type="button"
+                            disabled={updatingStockId === prod.id}
+                            onClick={() =>
+                              void commitStockUpdate(prod, Number(draftVal) || 0)
+                            }
+                            className="px-2.5 py-1 rounded bg-[#111113] text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            Save
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => void saveProduct({ ...prod, isActive: !prod.isActive })}
+                        className={`inline-flex items-center gap-1 text-xs font-semibold cursor-pointer ${
+                          prod.isActive ? 'text-emerald-700' : 'text-[#71717A]'
+                        }`}
+                      >
+                        {prod.isActive ? (
+                          <Eye className="w-3.5 h-3.5" />
+                        ) : (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        )}
+                        {prod.isActive ? 'Published' : 'Hidden'}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {inventoryItems.length === 0 && (
+            <div className="p-10 text-center text-xs text-[#71717A] flex flex-col items-center gap-2">
+              <Package className="w-5 h-5" />
+              No inventory items match the selected filter.
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ==================== 2. PRODUCTS MANAGEMENT ====================
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="text"
+            value={prodSearch}
+            onChange={(e) => setProdSearch(e.target.value)}
+            placeholder="Search products, model #, brand..."
+            className="w-full sm:w-72 px-4 py-2.5 rounded-lg bg-white border border-[#E7E5DF] text-sm"
+          />
+          <select
+            value={prodCategoryFilter}
+            onChange={(e) => setProdCategoryFilter(e.target.value)}
+            className="px-4 py-2.5 rounded-lg bg-white border border-[#E7E5DF] text-sm cursor-pointer"
+          >
+            <option value="All">All Categories</option>
+            {allCategoriesForAdmin.map((c) => (
+              <option key={c.id} value={c.name}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => (onNavigateTab ? onNavigateTab('add_mobile') : openNewProductModal())}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#111113] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
+        >
+          <Plus className="w-4 h-4 text-[#DFBE6F]" />
+          Add New Mobile
+        </button>
+      </div>
+
+      <div className="bg-white border border-[#E7E5DF] rounded-2xl overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-[#FAFAFA] border-b border-[#E7E5DF] text-xs uppercase text-[#71717A]">
+            <tr>
+              <th className="py-3.5 px-4">Product</th>
+              <th className="py-3.5 px-4">Category</th>
+              <th className="py-3.5 px-4">Pricing</th>
+              <th className="py-3.5 px-4">Stock</th>
+              <th className="py-3.5 px-4">Merchandising</th>
+              <th className="py-3.5 px-4">Status</th>
+              <th className="py-3.5 px-4 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#F4F3EF]">
+            {filteredProducts.map((prod) => (
+              <tr key={prod.id} className="hover:bg-[#FAFAFA]">
+                <td className="py-3.5 px-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-10 rounded-lg overflow-hidden bg-[#F4F3EF] shrink-0">
+                      <ProductImage src={prod.images[0]} alt={prod.name} />
+                    </div>
+                    <div>
+                      <p className="font-semibold text-[#111113]">{prod.name}</p>
+                      <p className="text-xs text-[#71717A]">
+                        {prod.brand}
+                        {prod.modelNumber ? ` · ${prod.modelNumber}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                </td>
+                <td className="py-3.5 px-4 text-xs text-[#52525B]">{prod.category}</td>
+                <td className="py-3.5 px-4 tabular-nums">
+                  <p className="font-semibold text-[#111113]">{formatPrice(prod.discountedPrice)}</p>
+                  {prod.originalPrice > prod.discountedPrice && (
+                    <p className="text-xs text-[#A1A1AA] line-through">
+                      {formatPrice(prod.originalPrice)}
+                    </p>
+                  )}
+                </td>
+                <td className="py-3.5 px-4 tabular-nums">
+                  <span className={prod.stock <= 5 ? 'text-amber-700 font-semibold' : ''}>
+                    {prod.stock}
+                  </span>
+                </td>
+                <td className="py-3.5 px-4 text-xs">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void saveProduct({ ...prod, featured: !prod.featured })}
+                      className={`px-2 py-1 rounded border text-[11px] font-medium cursor-pointer ${
+                        prod.featured
+                          ? 'bg-[#111113] text-[#DFBE6F] border-[#111113]'
+                          : 'bg-white text-[#71717A] border-[#E7E5DF]'
+                      }`}
+                    >
+                      Featured
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void saveProduct({ ...prod, bestSeller: !prod.bestSeller })}
+                      className={`px-2 py-1 rounded border text-[11px] font-medium cursor-pointer ${
+                        prod.bestSeller
+                          ? 'bg-[#C69C46]/20 text-[#9E7D38] border-[#C69C46]'
+                          : 'bg-white text-[#71717A] border-[#E7E5DF]'
+                      }`}
+                    >
+                      Best Seller
+                    </button>
+                  </div>
+                </td>
+                <td className="py-3.5 px-4">
+                  <button
+                    type="button"
+                    onClick={() => void saveProduct({ ...prod, isActive: !prod.isActive })}
+                    className={`inline-flex items-center gap-1 text-xs font-semibold cursor-pointer ${
+                      prod.isActive ? 'text-emerald-700' : 'text-[#71717A]'
+                    }`}
+                  >
+                    {prod.isActive ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    {prod.isActive ? 'Published' : 'Hidden'}
+                  </button>
+                </td>
+                <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1">
+                  <button
+                    type="button"
+                    onClick={() => openEditProductModal(prod)}
+                    className="p-2 rounded-lg text-[#111113] hover:bg-[#F4F3EF] cursor-pointer"
+                    aria-label={`Edit ${prod.name}`}
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onRequestConfirm(
+                        'Delete Product',
+                        `Permanently remove "${prod.name}" from your catalog?`,
+                        () => deleteProduct(prod.id)
+                      )
+                    }
+                    className="p-2 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer"
+                    aria-label={`Delete ${prod.name}`}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Product Edit Modal */}
+      {editingProduct && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setEditingProduct(null)}
+        >
+          <form
+            onSubmit={(e) => void handleSaveProductSubmit(e, false)}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-[#E7E5DF] max-w-4xl w-full p-6 sm:p-8 max-h-[92vh] overflow-y-auto space-y-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between pb-4 border-b border-[#E7E5DF]">
+              <h2 className="font-display text-xl font-semibold text-[#111113]">
+                {editingProduct.id ? `Edit ${editingProduct.name}` : 'Add New Product'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                className="p-2 rounded-lg hover:bg-[#F4F3EF] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {renderProductFormFields()}
+
+            <div className="flex justify-end gap-3 pt-4 border-t border-[#E7E5DF]">
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                className="px-4 py-2.5 rounded-lg border border-[#E7E5DF] text-xs font-medium cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingProduct}
+                className="px-6 py-2.5 rounded-lg bg-[#111113] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
+              >
+                {savingProduct ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
