@@ -222,15 +222,17 @@ export function Navbar() {
               >
                 {navLabel(settings.navConfig?.accountLabel, 'account')}
               </button>
-              <button
-                type="button"
-                onClick={() => navigate('admin')}
-                style={view === 'admin' ? { borderColor: accentColor } : undefined}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent text-[#DC2626] hover:border-[#DC2626] transition-colors font-semibold cursor-pointer"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                {t('admin')}
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => navigate('admin')}
+                  style={view === 'admin' ? { borderColor: accentColor } : undefined}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent text-[#DC2626] hover:border-[#DC2626] transition-colors font-semibold cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  {t('admin')}
+                </button>
+              )}
             </nav>
 
             {/* Zone 3: Language Selector + Actions */}
@@ -259,19 +261,21 @@ export function Navbar() {
                 ))}
               </div>
 
-              <button
-                type="button"
-                onClick={() => navigate('admin')}
-                aria-label={t('admin')}
-                className={`xl:hidden inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  view === 'admin'
-                    ? 'bg-[#09090B] text-white border-[#09090B]'
-                    : 'bg-white text-[#DC2626] border-[#FECACA] hover:bg-[#FEF2F2]'
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span className="hidden sm:inline">{t('admin')}</span>
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => navigate('admin')}
+                  aria-label={t('admin')}
+                  className={`xl:hidden inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    view === 'admin'
+                      ? 'bg-[#09090B] text-white border-[#09090B]'
+                      : 'bg-white text-[#DC2626] border-[#FECACA] hover:bg-[#FEF2F2]'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span className="hidden sm:inline">{t('admin')}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -414,13 +418,15 @@ export function Navbar() {
               >
                 {navLabel(settings.navConfig?.accountLabel, 'account')}
               </button>
-              <button
-                type="button"
-                onClick={() => navigate('admin')}
-                className="block w-full text-start px-3 py-2.5 rounded-lg text-sm font-semibold text-[#DC2626] hover:bg-[#FEF2F2]"
-              >
-                {isAdmin ? t('adminDashboardTitle') : t('admin')}
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => navigate('admin')}
+                  className="block w-full text-start px-3 py-2.5 rounded-lg text-sm font-semibold text-[#DC2626] hover:bg-[#FEF2F2]"
+                >
+                  {t('adminDashboardTitle')}
+                </button>
+              )}
               {!user && (
                 <button
                   type="button"

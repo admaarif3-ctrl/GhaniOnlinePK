@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -36,7 +36,6 @@ import {
   FIREBASE_PROJECT_ID,
   formatSafeEmail,
   formatSafeIdentityName,
-  isOwnerAccountEmail,
 } from '../lib/firebase';
 import { AdminOverviewSection } from './admin/AdminOverviewSection';
 import { AdminOrdersSection } from './admin/AdminOrdersSection';
@@ -44,7 +43,6 @@ import { AdminCatalogSection } from './admin/AdminCatalogSection';
 import { AdminCustomersMarketingSection } from './admin/AdminCustomersMarketingSection';
 import { AdminSettingsControlSection } from './admin/AdminSettingsControlSection';
 import { AdminReportsSection } from './admin/AdminReportsSection';
-import { AuthCard } from './AuthCard';
 import { BrandLogo, OfficialLogoMark } from './ProductVisual';
 
 interface ConfirmDialogState {
@@ -61,12 +59,7 @@ export function AdminDashboard() {
     adminRole,
     canAccessModule,
     user,
-    authSnapshot,
     resolvedUserEmail,
-    switchGoogleAccount,
-    reauthenticateWithGoogle,
-    refreshAuthSession,
-    sendVerificationEmailToUser,
     setView,
     allProductsForAdmin,
     allCategoriesForAdmin,
@@ -193,6 +186,12 @@ export function AdminDashboard() {
     setConfirmState({ title, message, onConfirm });
   };
 
+  useEffect(() => {
+    if (authReady && (!user || !isAdmin)) {
+      setView('home');
+    }
+  }, [authReady, user, isAdmin, setView]);
+
   if (!authReady) {
     return (
       <div className="max-w-lg mx-auto px-4 py-20 text-center">
@@ -205,141 +204,8 @@ export function AdminDashboard() {
     );
   }
 
-  if (!user) {
-    return (
-      <div className="max-w-lg mx-auto px-4 py-12 sm:py-16">
-        <AuthCard isAdminMode onBackToStore={() => setView('home')} />
-      </div>
-    );
-  }
-
-  if (!isAdmin) {
-    const rawSignedEmail = authSnapshot?.email || resolvedUserEmail || user.email || '';
-    const isOwnerEmail = isOwnerAccountEmail(rawSignedEmail);
-    const displaySignedAccount = formatSafeEmail(
-      rawSignedEmail,
-      'Ghani Owner (Protected Super Admin)'
-    );
-    const firebaseVerified = Boolean(authSnapshot?.emailVerified || authSnapshot?.tokenEmailVerified);
-    const providerLabel =
-      authSnapshot?.signInProvider === 'google.com'
-        ? 'Google OAuth (google.com)'
-        : authSnapshot?.signInProvider || authSnapshot?.providerIds.join(', ') || 'Unknown';
-    const isAccountVerified = Boolean(authSnapshot?.isAccountVerified);
-
-    const runReauth = async () => {
-      setAuthBusy(true);
-      await reauthenticateWithGoogle();
-      setAuthBusy(false);
-    };
-
-    const runRefresh = async () => {
-      setAuthBusy(true);
-      await refreshAuthSession();
-      setAuthBusy(false);
-    };
-
-    const runSwitch = async () => {
-      setAuthBusy(true);
-      await switchGoogleAccount();
-      setAuthBusy(false);
-    };
-
-    return (
-      <div className="max-w-lg mx-auto px-4 py-16 text-center">
-        <div className="bg-white border border-[#E4E4E7] rounded-2xl p-8 space-y-4 shadow-sm">
-          <OfficialLogoMark sizeClass="w-20 h-20" className="mx-auto" />
-          <div className="flex items-center justify-center gap-2 text-[#DC2626]">
-            <ShieldAlert className="w-5 h-5" />
-            <h1 className="font-display text-xl font-semibold text-[#09090B]">
-              {t('restrictedAccessTitle')}
-            </h1>
-          </div>
-          <div className="p-3.5 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-start space-y-1.5">
-            <p className="text-[#71717A]">
-              Signed-in Account:{' '}
-              <span className="font-semibold text-[#09090B]">
-                {displaySignedAccount || 'Authenticated User'}
-              </span>
-            </p>
-            <p className="text-[#71717A]">
-              Authorized Owner Identity:{' '}
-              <span className="font-semibold text-[#DC2626]">Ghani Owner (Protected)</span>
-            </p>
-            <p className="text-[#71717A]">
-              Authentication Provider:{' '}
-              <span className="font-semibold text-[#09090B]">{providerLabel}</span>
-            </p>
-            <p className="text-[#71717A]">
-              Firebase Email Verified:{' '}
-              <span className={firebaseVerified ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
-                {firebaseVerified ? 'Verified' : 'Unverified'}
-              </span>
-            </p>
-            <p className="text-[#71717A]">
-              Verification Status:{' '}
-              <span className={isAccountVerified ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
-                {isAccountVerified
-                  ? authSnapshot?.isVerifiedGoogleAccount && !firebaseVerified
-                    ? 'Verified via Google OAuth'
-                    : 'Verified'
-                  : 'Unverified'}
-              </span>
-            </p>
-          </div>
-          <p className="text-sm text-[#71717A]">
-            {isOwnerEmail && !isAccountVerified
-              ? 'Your current Firebase session has not confirmed Google OAuth verification yet. Re-authenticate with Google below to reload your profile and refresh your security token.'
-              : 'This signed-in account does not hold administrator privileges. Click below to sign in with an authorized Super Admin, Manager, or Staff Google account.'}
-          </p>
-          <div className="flex flex-wrap justify-center gap-2.5 pt-2">
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={() => void runReauth()}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#DC2626] text-white text-sm font-semibold hover:bg-[#B91C1C] disabled:opacity-60 cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              {authBusy ? 'Verifying...' : 'Re-authenticate with Google & Refresh'}
-            </button>
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={() => void runRefresh()}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-[#E4E4E7] bg-white text-[#09090B] text-sm font-medium hover:bg-[#FAFAFA] disabled:opacity-60 cursor-pointer"
-            >
-              <RefreshCw className={`w-4 h-4 ${authBusy ? 'animate-spin' : ''}`} />
-              Refresh Session
-            </button>
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={() => void runSwitch()}
-              className="px-4 py-2.5 rounded-lg border border-[#E4E4E7] bg-white text-[#52525B] text-sm font-medium hover:text-[#09090B] disabled:opacity-60 cursor-pointer"
-            >
-              Switch Google Account
-            </button>
-            {!isAccountVerified && authSnapshot?.signInProvider !== 'google.com' && (
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={() => void sendVerificationEmailToUser()}
-                className="px-4 py-2.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-sm font-medium hover:bg-amber-100 disabled:opacity-60 cursor-pointer"
-              >
-                Send Verification Email
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setView('home')}
-              className="px-4 py-2.5 rounded-lg bg-[#09090B] text-white text-sm font-medium cursor-pointer"
-            >
-              {t('backToStorefront')}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
+  if (!user || !isAdmin) {
+    return null;
   }
 
   const activeTab: AdminModuleKey = canAccessModule(tab) ? tab : 'overview';

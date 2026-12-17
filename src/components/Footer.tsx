@@ -148,18 +148,20 @@ export function Footer() {
                   WhatsApp
                 </a>
               </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setView('admin');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="text-[#F87171] hover:text-white transition-colors cursor-pointer"
-                >
-                  {isAdmin ? t('adminDashboardTitle') : t('admin')}
-                </button>
-              </li>
+              {isAdmin && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setView('admin');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="text-[#F87171] hover:text-white transition-colors cursor-pointer"
+                  >
+                    {t('adminDashboardTitle')}
+                  </button>
+                </li>
+              )}
             </ul>
           </div>
         </div>

@@ -542,14 +542,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return 'en';
   });
 
-  const [view, setView] = useState<AppView>(() => {
-    if (typeof window !== 'undefined') {
-      if (window.location.hash === '#admin' || window.location.search.includes('admin=1')) {
-        return 'admin';
-      }
-    }
-    return 'home';
-  });
+  const [view, setView] = useState<AppView>('home');
   const [activePageSlug, setActivePageSlug] = useState<CmsPageSlug>('about');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
@@ -741,16 +734,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const isBootstrappedOwner = useMemo(() => {
-    if (!user || !authSnapshot?.isAccountVerified) return false;
-    return resolvedUserEmail.toLowerCase() === ADMIN_EMAIL.toLowerCase();
-  }, [user, authSnapshot, resolvedUserEmail]);
+    if (!user) return false;
+    const email = (resolvedUserEmail || user.email || '').trim().toLowerCase();
+    return email === ADMIN_EMAIL.toLowerCase();
+  }, [user, resolvedUserEmail]);
 
   const adminRole: AdminRole | null = useMemo(() => {
-    if (!user || !authSnapshot?.isAccountVerified) return null;
+    if (!user) return null;
     if (isBootstrappedOwner) return 'super_admin';
     if (selfAdminDoc && selfAdminDoc.isActive) return selfAdminDoc.role;
     return null;
-  }, [user, authSnapshot, isBootstrappedOwner, selfAdminDoc]);
+  }, [user, isBootstrappedOwner, selfAdminDoc]);
 
   const adminPermissions: AdminPermission[] = useMemo(() => {
     if (adminRole === 'super_admin' || adminRole === 'manager') {
@@ -860,10 +854,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setAuthSnapshot(snapshot);
       setAuthRevision((r) => r + 1);
 
-      const resolvedEmail = snapshot.email;
-      const emailLower = resolvedEmail.toLowerCase();
+      const resolvedEmail = snapshot.email || getResolvedUserEmail(activeUser) || activeUser.email || '';
+      const emailLower = resolvedEmail.trim().toLowerCase();
       const isVerified = snapshot.isAccountVerified;
-      const isOwnerAccount = isVerified && emailLower === ADMIN_EMAIL.toLowerCase();
+      const isOwnerAccount = emailLower === ADMIN_EMAIL.toLowerCase();
       let resolvedRole: AdminRole | null = isOwnerAccount ? 'super_admin' : null;
 
       try {
@@ -1011,10 +1005,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // Auth listener, redirect recovery, profile reload & forced token refresh
   useEffect(() => {
     void getRedirectResult(auth)
-      .then((res) => {
+      .then(async (res) => {
         if (res?.user) {
           setAuthError(null);
-          void syncUserAndAdminState(res.user);
+          const snapshot = await syncUserAndAdminState(res.user);
+          const email = (snapshot?.email || getResolvedUserEmail(res.user) || res.user.email || '').trim().toLowerCase();
+          if (email === ADMIN_EMAIL.toLowerCase()) {
+            setView('admin');
+          } else {
+            setView('account');
+          }
         }
       })
       .catch((error) => {
@@ -1796,11 +1796,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       googleProvider.setCustomParameters({ prompt: 'select_account' });
       const cred = await signInWithPopup(auth, googleProvider);
       const snapshot = await syncUserAndAdminState(cred.user);
-      const email = snapshot?.email || getResolvedUserEmail(cred.user);
-      const label = isOwnerAccountEmail(email)
-        ? 'Ghani Owner (Super Admin)'
-        : formatSafeEmail(email) || cred.user.displayName || 'User';
-      notify(`Signed in as ${label}.`, 'success');
+      const email = (snapshot?.email || getResolvedUserEmail(cred.user) || cred.user.email || '').trim().toLowerCase();
+      const isOwner = email === ADMIN_EMAIL.toLowerCase();
+      if (isOwner) {
+        setView('admin');
+        notify('Welcome back, Super Admin.', 'success');
+      } else {
+        setView((prev) => (prev === 'admin' ? 'account' : prev === 'checkout' ? 'checkout' : 'account'));
+        notify(`Signed in as ${cred.user.displayName || 'Customer'}.`, 'success');
+      }
       return auth.currentUser ?? cred.user;
     } catch (error) {
       const code = (error as { code?: string })?.code || '';
@@ -1847,11 +1851,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       try {
         const cred = await signInWithEmailAndPassword(auth, email, password);
         const snapshot = await syncUserAndAdminState(cred.user);
-        const resolved = snapshot?.email || getResolvedUserEmail(cred.user);
-        const label = isOwnerAccountEmail(resolved)
-          ? 'Ghani Owner'
-          : formatSafeEmail(resolved) || cred.user.displayName || 'Customer';
-        notify(`Signed in as ${label}.`, 'success');
+        const resolved = (snapshot?.email || getResolvedUserEmail(cred.user) || cred.user.email || '').trim().toLowerCase();
+        const isOwner = resolved === ADMIN_EMAIL.toLowerCase();
+        if (isOwner) {
+          setView('admin');
+          notify('Welcome back, Super Admin.', 'success');
+        } else {
+          setView((prev) => (prev === 'admin' ? 'account' : prev === 'checkout' ? 'checkout' : 'account'));
+          notify(`Signed in as ${cred.user.displayName || 'Customer'}.`, 'success');
+        }
         return auth.currentUser ?? cred.user;
       } catch (error) {
         const parsed = parseFirebaseAuthError(error);
@@ -1889,7 +1897,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           // non-blocking verification email send
         }
         await syncUserAndAdminState(cred.user);
-        notify(`Account created for ${displayName}. Verification email sent.`, 'success');
+        setView('account');
+        notify(`Account created for ${displayName}.`, 'success');
         return auth.currentUser ?? cred.user;
       } catch (error) {
         const parsed = parseFirebaseAuthError(error);

@@ -48,7 +48,14 @@ function ToastStack() {
 }
 
 function StorefrontShell() {
-  const { view, setView, settings, isAdmin, isRtl, t } = useStore();
+  const { view, setView, settings, isAdmin, authReady, isRtl, t } = useStore();
+
+  // Route protection: Never show admin dashboard or restricted screen to non-admins
+  React.useEffect(() => {
+    if (authReady && view === 'admin' && !isAdmin) {
+      setView('home');
+    }
+  }, [authReady, view, isAdmin, setView]);
 
   // Dynamic document title synchronization
   React.useEffect(() => {
@@ -118,14 +125,16 @@ function StorefrontShell() {
                 WhatsApp
               </a>
             )}
-            <button
-              type="button"
-              onClick={() => setView('admin')}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-white/20 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#EF4444]" />
-              {t('admin')}
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setView('admin')}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-white/20 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#EF4444]" />
+                {t('admin')}
+              </button>
+            )}
           </div>
         </div>
         <ToastStack />
@@ -149,7 +158,7 @@ function StorefrontShell() {
         {view === 'checkout' && <CheckoutPage />}
         {view === 'account' && <AccountPage />}
         {view === 'page' && <CmsPageView />}
-        {view === 'admin' && <AdminDashboard />}
+        {view === 'admin' && isAdmin && <AdminDashboard />}
       </main>
       <Footer />
       <CartDrawer />
