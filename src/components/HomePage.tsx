@@ -30,7 +30,7 @@ export function HomePage() {
     subscribeNewsletter,
     user,
     resolvedUserEmail,
-    signInWithGoogle,
+    setView,
     formatPrice,
     settings,
     language,
@@ -610,7 +610,10 @@ export function HomePage() {
                       {!user && (
                         <button
                           type="button"
-                          onClick={() => void signInWithGoogle()}
+                          onClick={() => {
+                            setView('account');
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
                           className="underline font-semibold text-white cursor-pointer"
                         >
                           {t('signIn')}

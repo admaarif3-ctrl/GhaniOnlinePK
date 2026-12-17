@@ -488,12 +488,12 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAnyAdmin());
       allow list: if isAnyAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
-      allow create: if isVerified() && isValidId(userId) && isOwner(userId) &&
+      allow create: if isSignedIn() && isValidId(userId) && isOwner(userId) &&
         isValidUser(incoming()) && incoming().uid == userId &&
         (!('isBlocked' in incoming()) || incoming().isBlocked == false) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(userId) && isValidUser(incoming()) && (
-        (canManageCustomers() && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time) ||
+      allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) && (
+        (isVerified() && canManageCustomers() && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time) ||
         (isOwner(userId) &&
           incoming().uid == existing().uid &&
           incoming().role == existing().role &&
@@ -545,7 +545,7 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow get: if isSignedIn() && isValidId(orderId) && (existing().userId == request.auth.uid || isAnyAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAnyAdmin());
-      allow create: if isVerified() && isNotBlockedCustomer() && isValidId(orderId) && isValidOrder(incoming()) &&
+      allow create: if isSignedIn() && isNotBlockedCustomer() && isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().userId == request.auth.uid &&
         (
           (incoming().status == 'New Order' && incoming().get('paymentStatus', 'pending') == 'pending') ||
@@ -558,8 +558,8 @@ service cloud.firestore {
         ) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(orderId) && isValidOrder(incoming()) && (
-        (canManageOrders() &&
+      allow update: if isSignedIn() && isValidId(orderId) && isValidOrder(incoming()) && (
+        (isVerified() && canManageOrders() &&
           incoming().userId == existing().userId &&
           incoming().orderNumber == existing().orderNumber &&
           incoming().createdAt == existing().createdAt &&
@@ -582,7 +582,7 @@ service cloud.firestore {
     match /transactions/{transactionId} {
       allow get: if isSignedIn() && isValidId(transactionId) && (existing().userId == request.auth.uid || isAnyAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAnyAdmin());
-      allow create: if isVerified() && isNotBlockedCustomer() && isValidId(transactionId) && isValidTransaction(incoming()) &&
+      allow create: if isSignedIn() && isNotBlockedCustomer() && isValidId(transactionId) && isValidTransaction(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
@@ -630,12 +630,12 @@ service cloud.firestore {
     match /reviews/{reviewId} {
       allow get: if isValidId(reviewId) && (existing().isPublished == true || isAnyAdmin());
       allow list: if resource.data.isPublished == true || isAnyAdmin();
-      allow create: if isVerified() && isNotBlockedCustomer() && isValidId(reviewId) && isValidReview(incoming()) &&
+      allow create: if isSignedIn() && isNotBlockedCustomer() && isValidId(reviewId) && isValidReview(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().isPublished == true &&
         incoming().createdAt == request.time &&
         exists(/databases/$(database)/documents/products/$(incoming().productId));
-      allow update: if isVerified() && isValidId(reviewId) && isValidReview(incoming()) && (
+      allow update: if isSignedIn() && isValidId(reviewId) && isValidReview(incoming()) && (
         isSuperAdmin() || isManager() ||
         (existing().userId == request.auth.uid &&
           incoming().userId == existing().userId &&
@@ -644,14 +644,14 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment'])
         )
       );
-      allow delete: if isVerified() && isValidId(reviewId) && (existing().userId == request.auth.uid || isSuperAdmin() || isManager());
+      allow delete: if isSignedIn() && isValidId(reviewId) && (existing().userId == request.auth.uid || isSuperAdmin() || isManager());
     }
 
     // Subscribers Collection
     match /subscribers/{subscriberId} {
       allow get: if isSignedIn() && isValidId(subscriberId) && (existing().userId == request.auth.uid || isAnyAdmin());
       allow list: if isAnyAdmin();
-      allow create: if isVerified() && isValidId(subscriberId) && isValidSubscriber(incoming()) &&
+      allow create: if isSignedIn() && isValidId(subscriberId) && isValidSubscriber(incoming()) &&
         incoming().userId == request.auth.uid && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isSuperAdmin() && isValidId(subscriberId);

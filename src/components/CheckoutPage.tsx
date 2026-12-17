@@ -23,6 +23,7 @@ import { useStore } from '../context/StoreContext';
 import { DEFAULT_SETTINGS } from '../data/seedCatalog';
 import { isOwnerAccountEmail } from '../lib/firebase';
 import type { Order, PaymentMethod } from '../types';
+import { AuthCard } from './AuthCard';
 import { OfficialLogoMark, ProductImage } from './ProductVisual';
 
 declare global {
@@ -38,7 +39,6 @@ export function CheckoutPage() {
     user,
     resolvedUserEmail,
     userProfile,
-    signInWithGoogle,
     cart,
     subtotal,
     appliedCoupon,
@@ -661,21 +661,19 @@ export function CheckoutPage() {
             </div>
 
             {!user && (
-              <div className="mb-6 p-4 rounded-xl bg-[#09090B] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-white/10">
-                <div className="flex items-center gap-3">
-                  <OfficialLogoMark sizeClass="w-12 h-12" />
-                  <div>
-                    <p className="text-sm font-semibold">{t('signInToOrder')}</p>
-                    <p className="text-xs text-zinc-400">{settings.storeName || 'GHANI-ONLINE STORE'}</p>
+              <div className="mb-6 space-y-4">
+                <div className="p-4 rounded-xl bg-[#09090B] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-white/10">
+                  <div className="flex items-center gap-3">
+                    <OfficialLogoMark sizeClass="w-12 h-12" />
+                    <div>
+                      <p className="text-sm font-semibold">{t('signInToOrder')}</p>
+                      <p className="text-xs text-zinc-400">
+                        Sign in with Email/Password or Google to complete your order
+                      </p>
+                    </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void signInWithGoogle()}
-                  className="px-4 py-2.5 rounded-lg bg-[#DC2626] text-white text-xs font-semibold hover:bg-[#B91C1C] whitespace-nowrap cursor-pointer"
-                >
-                  {t('continueWithGoogle')}
-                </button>
+                <AuthCard subtitle="Sign in or create a customer account below — your shopping bag stays saved." />
               </div>
             )}
 

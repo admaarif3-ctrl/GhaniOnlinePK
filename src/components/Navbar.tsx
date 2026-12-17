@@ -31,7 +31,6 @@ export function Navbar() {
     openCatalogWithFilter,
     settings,
     formatPrice,
-    signInWithGoogle,
     language,
     setLanguage,
     t,
@@ -297,7 +296,7 @@ export function Navbar() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => void signInWithGoogle()}
+                  onClick={() => navigate('account')}
                   className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-[#09090B] hover:bg-[#F4F4F5] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <UserIcon className="w-4 h-4 text-[#DC2626]" />
@@ -425,13 +424,10 @@ export function Navbar() {
               {!user && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    void signInWithGoogle();
-                  }}
+                  onClick={() => navigate('account')}
                   className="block w-full text-start px-3 py-2.5 rounded-lg text-sm font-semibold bg-[#09090B] text-white"
                 >
-                  {t('continueWithGoogle')}
+                  {t('signIn')} / {t('account')}
                 </button>
               )}
             </div>

@@ -1,10 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
+  getRedirectResult,
   onAuthStateChanged,
   reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   type User,
@@ -30,15 +34,20 @@ import {
   auth,
   type AuthVerificationSnapshot,
   db,
+  type FirestoreConnectionStatus,
   formatSafeEmail,
   formatSafeIdentityName,
   getResolvedUserEmail,
   googleProvider,
   handleFirestoreError,
   inspectAndRefreshAuthUser,
+  isFirestoreConnectionError,
   isOwnerAccountEmail,
   OperationType,
+  type ParsedAuthError,
+  parseFirebaseAuthError,
   storage,
+  testConnection,
 } from '../lib/firebase';
 import {
   CATEGORY_TRANSLATIONS,
@@ -162,6 +171,8 @@ interface StoreContextValue {
   authReady: boolean;
   user: User | null;
   authSnapshot: AuthVerificationSnapshot | null;
+  authError: ParsedAuthError | null;
+  clearAuthError: () => void;
   resolvedUserEmail: string;
   isAdmin: boolean;
   isSuperAdmin: boolean;
@@ -193,6 +204,8 @@ interface StoreContextValue {
   legacyNonPkrProducts: Product[];
   gatewayStatus: GatewayStatus;
   refreshGatewayStatus: () => Promise<void>;
+  firestoreStatus: FirestoreConnectionStatus;
+  recheckFirestoreConnection: () => Promise<FirestoreConnectionStatus>;
 
   language: LanguageCode;
   setLanguage: (lang: LanguageCode) => void;
@@ -240,6 +253,10 @@ interface StoreContextValue {
   toggleFavorite: (productId: string) => Promise<void>;
 
   signInWithGoogle: () => Promise<User | null>;
+  signInWithGoogleRedirect: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<User | null>;
+  signUpWithEmail: (displayName: string, email: string, password: string) => Promise<User | null>;
+  sendPasswordReset: (email: string) => Promise<boolean>;
   switchGoogleAccount: () => Promise<User | null>;
   reauthenticateWithGoogle: () => Promise<User | null>;
   refreshAuthSession: () => Promise<AuthVerificationSnapshot | null>;
@@ -444,6 +461,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authSnapshot, setAuthSnapshot] = useState<AuthVerificationSnapshot | null>(null);
+  const [authError, setAuthError] = useState<ParsedAuthError | null>(null);
   const [, setAuthRevision] = useState(0);
   const [selfAdminDoc, setSelfAdminDoc] = useState<AdminUserRecord | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -468,6 +486,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [adminInvites, setAdminInvites] = useState<AdminInvite[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [gatewayStatus, setGatewayStatus] = useState<GatewayStatus>(DEFAULT_GATEWAY_STATUS);
+  const [firestoreStatus, setFirestoreStatus] = useState<FirestoreConnectionStatus>('checking');
 
   const [language, setLanguageState] = useState<LanguageCode>(() => {
     try {
@@ -545,7 +564,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // ignore
       }
-      if (user && authSnapshot?.isAccountVerified) {
+      if (user) {
         void updateDoc(doc(db, 'users', user.uid), {
           preferredLanguage: nextLang,
           updatedAt: serverTimestamp(),
@@ -554,7 +573,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [user, authSnapshot]
+    [user]
   );
 
   const t = useCallback(
@@ -632,9 +651,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const recheckFirestoreConnection = useCallback(async (): Promise<FirestoreConnectionStatus> => {
+    const nextStatus = await testConnection();
+    setFirestoreStatus(nextStatus);
+    return nextStatus;
+  }, []);
+
   useEffect(() => {
     void refreshGatewayStatus();
-  }, [refreshGatewayStatus]);
+    void recheckFirestoreConnection();
+  }, [refreshGatewayStatus, recheckFirestoreConnection]);
 
   const notify = useCallback((text: string, type: 'success' | 'error' | 'info' = 'success') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -899,41 +925,59 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      if (isVerified) {
-        const userRef = doc(db, 'users', activeUser.uid);
-        try {
-          const snap = await getDoc(userRef);
-          if (!snap.exists()) {
-            const newProfile = {
-              uid: activeUser.uid,
-              displayName: (activeUser.displayName || 'Valued Customer').slice(0, 100),
-              email: (resolvedEmail || 'customer@ghanishop.com').slice(0, 150),
-              phone: '',
-              country: '',
-              city: '',
-              address: '',
-              savedAddresses: [],
-              favorites: localFavoritesRef.current.slice(0, 50),
-              role: 'customer',
-              isBlocked: false,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            };
-            await setDoc(userRef, newProfile);
-          }
-        } catch (error) {
-          handleFirestoreError(error, OperationType.WRITE, `users/${activeUser.uid}`);
+      const userRef = doc(db, 'users', activeUser.uid);
+      try {
+        const snap = await getDoc(userRef);
+        if (!snap.exists()) {
+          const newProfile = {
+            uid: activeUser.uid,
+            displayName: (activeUser.displayName || 'Valued Customer').slice(0, 100),
+            email: (resolvedEmail || 'customer@ghanishop.com').slice(0, 150),
+            phone: '',
+            country: '',
+            city: '',
+            address: '',
+            savedAddresses: [],
+            favorites: localFavoritesRef.current.slice(0, 50),
+            role: 'customer',
+            isBlocked: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          await setDoc(userRef, newProfile);
         }
+      } catch (error) {
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Could not sync customer profile:', error);
+        }
+      } finally {
+        setAuthReady(true);
       }
-
-      setAuthReady(true);
       return snapshot;
     },
     []
   );
 
-  // Auth listener, profile reload, forced token refresh, invite claim & login audit
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
+
+  // Auth listener, redirect recovery, profile reload & forced token refresh
   useEffect(() => {
+    void getRedirectResult(auth)
+      .then((res) => {
+        if (res?.user) {
+          setAuthError(null);
+          void syncUserAndAdminState(res.user);
+        }
+      })
+      .catch((error) => {
+        const parsed = parseFirebaseAuthError(error);
+        setAuthError(parsed);
+      });
+
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       void syncUserAndAdminState(nextUser);
     });
@@ -943,20 +987,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // User profile live listener
   useEffect(() => {
     if (!authReady || !user) return;
-    const path = `users/${user.uid}`;
     const unsub = onSnapshot(
       doc(db, 'users', user.uid),
       (snap) => {
+        setFirestoreStatus('connected');
         if (snap.exists()) {
           setUserProfile(snap.data() as UserProfile);
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, path);
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Profile listener notice:', error);
+        }
       }
     );
     return unsub;
-  }, [authReady, user?.uid]);
+  }, [authReady, user?.uid, recheckFirestoreConnection]);
 
   // Products listener
   useEffect(() => {
@@ -972,15 +1020,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           id: d.id,
           ...(d.data() as Omit<Product, 'id'>),
         }));
+        setFirestoreStatus('connected');
         setFirestoreProducts(list);
         setProductsLoaded(true);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, path);
+        setProductsLoaded(true);
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Products listener fallback:', error);
+        }
       }
     );
     return unsub;
-  }, [isAdmin]);
+  }, [isAdmin, recheckFirestoreConnection]);
 
   // Categories listener
   useEffect(() => {
@@ -995,15 +1049,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const list = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<Category, 'id'>) }))
           .sort((a, b) => (a.displayOrder ?? 99) - (b.displayOrder ?? 99));
+        setFirestoreStatus('connected');
         setFirestoreCategories(list);
         setCategoriesLoaded(true);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, path);
+        setCategoriesLoaded(true);
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Categories listener fallback:', error);
+        }
       }
     );
     return unsub;
-  }, [isAdmin]);
+  }, [isAdmin, recheckFirestoreConnection]);
 
   // Brands listener
   useEffect(() => {
@@ -1016,15 +1076,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       q,
       (snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Brand, 'id'>) }));
+        setFirestoreStatus('connected');
         setFirestoreBrands(list);
         setBrandsLoaded(true);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, path);
+        setBrandsLoaded(true);
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Brands listener fallback:', error);
+        }
       }
     );
     return unsub;
-  }, [isAdmin]);
+  }, [isAdmin, recheckFirestoreConnection]);
 
   // Campaigns listener
   useEffect(() => {
@@ -1037,15 +1103,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       q,
       (snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Campaign, 'id'>) }));
+        setFirestoreStatus('connected');
         setFirestoreCampaigns(list);
         setCampaignsLoaded(true);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, path);
+        setCampaignsLoaded(true);
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Campaigns listener fallback:', error);
+        }
       }
     );
     return unsub;
-  }, [isAdmin]);
+  }, [isAdmin, recheckFirestoreConnection]);
 
   // CMS Pages listener
   useEffect(() => {
@@ -1057,14 +1129,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const unsub = onSnapshot(
       q,
       (snap) => {
+        setFirestoreStatus('connected');
         setFirestorePages(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CmsPage, 'id'>) })));
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, path);
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Pages listener fallback:', error);
+        }
       }
     );
     return unsub;
-  }, [isAdmin]);
+  }, [isAdmin, recheckFirestoreConnection]);
 
   // Reviews listener
   useEffect(() => {
@@ -1077,24 +1154,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           id: d.id,
           ...(d.data() as Omit<Review, 'id'>),
         }));
+        setFirestoreStatus('connected');
         setFirestoreReviews(list);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, path);
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Reviews listener fallback:', error);
+        }
       }
     );
     return unsub;
-  }, []);
+  }, [recheckFirestoreConnection]);
 
   const needsSettingsRepairRef = useRef<Partial<StoreSettings> | null>(null);
   const repairedSettingsOnceRef = useRef(false);
 
   // Storefront settings listener
   useEffect(() => {
-    const path = 'settings/storefront';
     const unsub = onSnapshot(
       doc(db, 'settings', 'storefront'),
       (snap) => {
+        setFirestoreStatus('connected');
         if (snap.exists()) {
           const raw = snap.data() as Partial<StoreSettings>;
           const safeLogo = resolveSafeLogoUrl(raw.logoUrl);
@@ -1107,11 +1189,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, path);
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Storefront settings listener fallback:', error);
+        }
       }
     );
     return unsub;
-  }, []);
+  }, [recheckFirestoreConnection]);
 
   // Auto-heal broken/legacy logoUrl & brand tokens in Firestore once when Super Admin logs in
   useEffect(() => {
@@ -1169,7 +1255,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setOrders(list);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, ordersPath);
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Orders listener notice:', error);
+        }
       }
     );
 
@@ -1193,7 +1283,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setTransactions(list);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, txPath);
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Transactions listener notice:', error);
+        }
       }
     );
 
@@ -1201,7 +1295,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       unsubOrders();
       unsubTx();
     };
-  }, [authReady, user?.uid, isAdmin]);
+  }, [authReady, user?.uid, isAdmin, recheckFirestoreConnection]);
 
   // Admin-only listeners (Coupons, Customers, Admins)
   useEffect(() => {
@@ -1217,7 +1311,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setCoupons(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Coupon, 'id'>) })));
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'coupons');
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Coupons listener notice:', error);
+        }
       }
     );
 
@@ -1227,7 +1325,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setCustomers(snap.docs.map((d) => d.data() as UserProfile));
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'users');
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Customers listener notice:', error);
+        }
       }
     );
 
@@ -1254,7 +1356,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         );
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'admins');
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Admins listener notice:', error);
+        }
       }
     );
 
@@ -1263,7 +1369,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       unsubCustomers();
       unsubAdmins();
     };
-  }, [authReady, isAdmin]);
+  }, [authReady, isAdmin, recheckFirestoreConnection]);
 
   // Super Admin exclusive listeners (Admin Invites & Activity Logs)
   useEffect(() => {
@@ -1284,7 +1390,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         );
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'adminInvites');
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Admin invites listener notice:', error);
+        }
       }
     );
 
@@ -1303,7 +1413,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setActivityLogs(list);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'activityLogs');
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Activity logs listener notice:', error);
+        }
       }
     );
 
@@ -1311,7 +1425,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       unsubInvites();
       unsubLogs();
     };
-  }, [authReady, isSuperAdmin]);
+  }, [authReady, isSuperAdmin, recheckFirestoreConnection]);
 
   const isUsingSeedProducts = productsLoaded && firestoreProducts.length === 0;
 
@@ -1565,7 +1679,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         : [...favorites, productId].slice(0, 50);
 
       setLocalFavorites(next);
-      if (user && authSnapshot?.isAccountVerified) {
+      if (user) {
         const path = `users/${user.uid}`;
         try {
           await updateDoc(doc(db, 'users', user.uid), {
@@ -1578,10 +1692,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       notify(exists ? 'Removed from favorites.' : 'Saved to favorites.', 'info');
     },
-    [favorites, user, authSnapshot, notify]
+    [favorites, user, notify]
   );
 
   const signInWithGoogle = useCallback(async () => {
+    setAuthError(null);
     try {
       googleProvider.setCustomParameters({ prompt: 'select_account' });
       const cred = await signInWithPopup(auth, googleProvider);
@@ -1593,13 +1708,130 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       notify(`Signed in as ${label}.`, 'success');
       return auth.currentUser ?? cred.user;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Sign-in cancelled or failed.';
-      notify(msg, 'error');
+      const code = (error as { code?: string })?.code || '';
+      if (code === 'auth/popup-blocked') {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return null;
+        } catch (redirectErr) {
+          const parsedRedirect = parseFirebaseAuthError(redirectErr);
+          setAuthError(parsedRedirect);
+          notify(parsedRedirect.message, 'error');
+          return null;
+        }
+      }
+      const parsed = parseFirebaseAuthError(error);
+      setAuthError(parsed);
+      notify(parsed.message, 'error');
       return null;
     }
   }, [syncUserAndAdminState, notify]);
 
+  const signInWithGoogleRedirect = useCallback(async () => {
+    setAuthError(null);
+    try {
+      googleProvider.setCustomParameters({ prompt: 'select_account' });
+      await signInWithRedirect(auth, googleProvider);
+    } catch (error) {
+      const parsed = parseFirebaseAuthError(error);
+      setAuthError(parsed);
+      notify(parsed.message, 'error');
+    }
+  }, [notify]);
+
+  const signInWithEmail = useCallback(
+    async (rawEmail: string, password: string) => {
+      setAuthError(null);
+      const email = rawEmail.trim();
+      if (!email || !password) {
+        const parsed = parseFirebaseAuthError(new Error('Please enter both your email and password.'));
+        setAuthError(parsed);
+        notify(parsed.message, 'error');
+        return null;
+      }
+      try {
+        const cred = await signInWithEmailAndPassword(auth, email, password);
+        const snapshot = await syncUserAndAdminState(cred.user);
+        const resolved = snapshot?.email || getResolvedUserEmail(cred.user);
+        const label = isOwnerAccountEmail(resolved)
+          ? 'Ghani Owner'
+          : formatSafeEmail(resolved) || cred.user.displayName || 'Customer';
+        notify(`Signed in as ${label}.`, 'success');
+        return auth.currentUser ?? cred.user;
+      } catch (error) {
+        const parsed = parseFirebaseAuthError(error);
+        setAuthError(parsed);
+        notify(parsed.message, 'error');
+        return null;
+      }
+    },
+    [syncUserAndAdminState, notify]
+  );
+
+  const signUpWithEmail = useCallback(
+    async (rawDisplayName: string, rawEmail: string, password: string) => {
+      setAuthError(null);
+      const displayName = rawDisplayName.trim().slice(0, 100);
+      const email = rawEmail.trim();
+      if (!displayName || !email || password.length < 6) {
+        const parsed = parseFirebaseAuthError(
+          new Error('Enter your full name, a valid email, and a password of at least 6 characters.')
+        );
+        setAuthError(parsed);
+        notify(parsed.message, 'error');
+        return null;
+      }
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        try {
+          await updateProfile(cred.user, { displayName });
+        } catch {
+          // non-blocking profile display name update
+        }
+        try {
+          await sendEmailVerification(cred.user);
+        } catch {
+          // non-blocking verification email send
+        }
+        await syncUserAndAdminState(cred.user);
+        notify(`Account created for ${displayName}. Verification email sent.`, 'success');
+        return auth.currentUser ?? cred.user;
+      } catch (error) {
+        const parsed = parseFirebaseAuthError(error);
+        setAuthError(parsed);
+        notify(parsed.message, 'error');
+        return null;
+      }
+    },
+    [syncUserAndAdminState, notify]
+  );
+
+  const sendPasswordReset = useCallback(
+    async (rawEmail: string): Promise<boolean> => {
+      setAuthError(null);
+      const email = rawEmail.trim();
+      if (!email || !email.includes('@')) {
+        const parsed = parseFirebaseAuthError(new Error('Please enter a valid email address.'));
+        setAuthError(parsed);
+        notify(parsed.message, 'error');
+        return false;
+      }
+      try {
+        await sendPasswordResetEmail(auth, email);
+        notify('Password reset link sent to your email inbox.', 'success');
+        return true;
+      } catch (error) {
+        const parsed = parseFirebaseAuthError(error);
+        setAuthError(parsed);
+        notify(parsed.message, 'error');
+        return false;
+      }
+    },
+    [notify]
+  );
+
   const switchGoogleAccount = useCallback(async () => {
+    setAuthError(null);
     try {
       await signOut(auth);
       googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -1612,13 +1844,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       notify(`Switched account to ${label}.`, 'success');
       return auth.currentUser ?? cred.user;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Account switch cancelled or failed.';
-      notify(msg, 'error');
+      const parsed = parseFirebaseAuthError(error);
+      setAuthError(parsed);
+      notify(parsed.message, 'error');
       return null;
     }
   }, [syncUserAndAdminState, notify]);
 
   const reauthenticateWithGoogle = useCallback(async () => {
+    setAuthError(null);
     const current = auth.currentUser;
     if (!current) {
       return await signInWithGoogle();
@@ -1654,8 +1888,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       return auth.currentUser ?? activeUser;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Google re-authentication failed.';
-      notify(msg, 'error');
+      const parsed = parseFirebaseAuthError(error);
+      setAuthError(parsed);
+      notify(parsed.message, 'error');
       return null;
     }
   }, [signInWithGoogle, syncUserAndAdminState, notify]);
@@ -1799,8 +2034,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const placeOrder = useCallback(
     async (payload: CheckoutPayload): Promise<Order> => {
-      if (!user || !authSnapshot?.isAccountVerified) {
-        throw new Error('Please sign in with Google to place and track your order.');
+      if (!user) {
+        throw new Error('Please sign in or create an account to place and track your order.');
       }
       if (userProfile?.isBlocked) {
         throw new Error('Your account has been restricted by store administration. Contact support.');
@@ -2013,8 +2248,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const submitReview = useCallback(
     async (productId: string, rating: number, comment: string) => {
-      if (!user || !authSnapshot?.isAccountVerified) {
-        notify('Please sign in with Google to submit a review.', 'error');
+      if (!user) {
+        notify('Please sign in to submit a review.', 'error');
         return;
       }
       if (userProfile?.isBlocked) {
@@ -2038,7 +2273,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(error, OperationType.CREATE, path);
       }
     },
-    [user, authSnapshot, userProfile, notify]
+    [user, userProfile, notify]
   );
 
   const subscribeNewsletter = useCallback(
@@ -2047,10 +2282,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!cleaned.includes('@') || cleaned.length < 5) {
         return { ok: false, message: 'Please enter a valid email address.' };
       }
-      if (!user || !authSnapshot?.isAccountVerified) {
+      if (!user) {
         return {
           ok: false,
-          message: 'Please sign in with Google to link newsletter alerts to your account.',
+          message: 'Please sign in to link newsletter alerts to your account.',
         };
       }
       const subId = `sub-${user.uid}`;
@@ -2300,9 +2535,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const uploadProductImage = useCallback(
     async (file: File, folder: string): Promise<string> => {
+      if (!file.type.startsWith('image/')) {
+        throw new Error('Only image files can be uploaded.');
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        throw new Error('Image size must be 10 MB or smaller.');
+      }
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const storageRef = ref(storage, `products/${folder || 'uploads'}/${Date.now()}_${safeName}`);
-      const snap = await uploadBytes(storageRef, file);
+      const normalizedFolder = (folder || 'uploads').replace(/[^a-zA-Z0-9/_-]/g, '');
+      const storagePath =
+        normalizedFolder === 'branding' || normalizedFolder === 'logos'
+          ? `branding/${Date.now()}_${safeName}`
+          : normalizedFolder === 'hero-slides'
+            ? `banners/${Date.now()}_${safeName}`
+            : `products/${normalizedFolder}/${Date.now()}_${safeName}`;
+      const storageRef = ref(storage, storagePath);
+      const snap = await uploadBytes(storageRef, file, {
+        contentType: file.type || 'image/jpeg',
+      });
       return await getDownloadURL(snap.ref);
     },
     []
@@ -2991,6 +3241,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     authReady,
     user,
     authSnapshot,
+    authError,
+    clearAuthError,
     resolvedUserEmail,
     isAdmin,
     isSuperAdmin,
@@ -3022,6 +3274,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     legacyNonPkrProducts,
     gatewayStatus,
     refreshGatewayStatus,
+    firestoreStatus,
+    recheckFirestoreConnection,
     language,
     setLanguage,
     isRtl,
@@ -3063,6 +3317,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     favorites,
     toggleFavorite,
     signInWithGoogle,
+    signInWithGoogleRedirect,
+    signInWithEmail,
+    signUpWithEmail,
+    sendPasswordReset,
     switchGoogleAccount,
     reauthenticateWithGoogle,
     refreshAuthSession,

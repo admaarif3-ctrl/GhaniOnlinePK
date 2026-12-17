@@ -35,8 +35,18 @@ function readFirebaseConfig(): FirebaseClientConfig {
   const raw = fs.readFileSync(cfgPath, 'utf8');
   const parsed = JSON.parse(raw) as Partial<FirebaseClientConfig>;
   return {
-    projectId: String(parsed.projectId || ''),
-    firestoreDatabaseId: String(parsed.firestoreDatabaseId || '(default)'),
+    projectId: String(
+      process.env.FIREBASE_PROJECT_ID ||
+        process.env.VITE_FIREBASE_PROJECT_ID ||
+        parsed.projectId ||
+        'ghanionline-230d3'
+    ),
+    firestoreDatabaseId: String(
+      process.env.FIREBASE_FIRESTORE_DB_ID ||
+        process.env.VITE_FIREBASE_FIRESTORE_DB_ID ||
+        parsed.firestoreDatabaseId ||
+        '(default)'
+    ),
   };
 }
 

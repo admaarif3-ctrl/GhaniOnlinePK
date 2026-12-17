@@ -315,13 +315,39 @@ export function AdminSettingsControlSection({
                 <label className="block text-xs font-semibold">
                   Official Store Logo URL
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setLogoUrl(OFFICIAL_LOGO_URL)}
-                  className="text-[11px] font-semibold text-[#DC2626] hover:underline cursor-pointer"
-                >
-                  Reset to Official Store Logo
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={uploadingAsset}
+                    onClick={async () => {
+                      setUploadingAsset(true);
+                      try {
+                        const resp = await fetch(OFFICIAL_LOGO_URL);
+                        const blob = await resp.blob();
+                        const logoFile = new File([blob], 'ghani-official-logo.jpg', {
+                          type: blob.type || 'image/jpeg',
+                        });
+                        const uploadedUrl = await uploadProductImage(logoFile, 'branding');
+                        setLogoUrl(uploadedUrl);
+                        notify('Official logo uploaded to Firebase Storage.', 'success');
+                      } catch {
+                        notify('Storage upload failed — ensure Storage rules are published.', 'error');
+                      } finally {
+                        setUploadingAsset(false);
+                      }
+                    }}
+                    className="text-[11px] font-semibold text-[#09090B] hover:text-[#DC2626] hover:underline cursor-pointer disabled:opacity-50"
+                  >
+                    Sync to Storage
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLogoUrl(OFFICIAL_LOGO_URL)}
+                    className="text-[11px] font-semibold text-[#DC2626] hover:underline cursor-pointer"
+                  >
+                    Reset to Official Store Logo
+                  </button>
+                </div>
               </div>
               <div className="flex gap-3 items-center">
                 <OfficialLogoMark

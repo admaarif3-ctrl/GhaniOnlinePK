@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { useStore, type AdminModuleKey } from '../context/StoreContext';
 import {
+  FIREBASE_PROJECT_ID,
   formatSafeEmail,
   formatSafeIdentityName,
   isOwnerAccountEmail,
@@ -43,6 +44,7 @@ import { AdminCatalogSection } from './admin/AdminCatalogSection';
 import { AdminCustomersMarketingSection } from './admin/AdminCustomersMarketingSection';
 import { AdminSettingsControlSection } from './admin/AdminSettingsControlSection';
 import { AdminReportsSection } from './admin/AdminReportsSection';
+import { AuthCard } from './AuthCard';
 import { BrandLogo, OfficialLogoMark } from './ProductVisual';
 
 interface ConfirmDialogState {
@@ -61,7 +63,6 @@ export function AdminDashboard() {
     user,
     authSnapshot,
     resolvedUserEmail,
-    signInWithGoogle,
     switchGoogleAccount,
     reauthenticateWithGoogle,
     refreshAuthSession,
@@ -78,12 +79,16 @@ export function AdminDashboard() {
     settings,
     isUsingSeedProducts,
     seedOfficialCatalog,
+    firestoreStatus,
+    recheckFirestoreConnection,
+    notify,
     t,
   } = useStore();
 
   const [tab, setTab] = useState<AdminModuleKey>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [checkingDb, setCheckingDb] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -202,32 +207,8 @@ export function AdminDashboard() {
 
   if (!user) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-16 text-center">
-        <div className="bg-white border border-[#E4E4E7] rounded-2xl p-8 sm:p-10 shadow-sm">
-          <OfficialLogoMark sizeClass="w-24 h-24" className="mx-auto mb-5" />
-          <h1 className="font-display text-2xl font-semibold text-[#09090B] mb-2">
-            {settings.storeName || 'GHANI-ONLINE STORE'} {t('adminDashboardTitle')}
-          </h1>
-          <p className="text-sm text-[#71717A] mb-6 leading-relaxed">
-            Sign in with your authorized Super Admin, Manager, or Staff Google account to manage the storefront.
-          </p>
-          <div className="flex flex-col gap-3">
-            <button
-              type="button"
-              onClick={() => void signInWithGoogle()}
-              className="w-full py-3.5 rounded-lg bg-[#09090B] text-white text-sm font-semibold hover:bg-[#DC2626] transition-colors cursor-pointer"
-            >
-              Sign In with Google as Administrator
-            </button>
-            <button
-              type="button"
-              onClick={() => setView('home')}
-              className="w-full py-3 rounded-lg border border-[#E4E4E7] text-sm font-medium text-[#52525B] hover:text-[#09090B] cursor-pointer"
-            >
-              {t('backToStorefront')}
-            </button>
-          </div>
-        </div>
+      <div className="max-w-lg mx-auto px-4 py-12 sm:py-16">
+        <AuthCard isAdminMode onBackToStore={() => setView('home')} />
       </div>
     );
   }
@@ -520,6 +501,46 @@ export function AdminDashboard() {
               )}
             </div>
           </div>
+
+          {(firestoreStatus === 'unconfigured' || firestoreStatus === 'offline') && (
+            <div className="p-4 sm:p-5 rounded-2xl border border-amber-300 bg-amber-50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-amber-950">
+                  {firestoreStatus === 'unconfigured'
+                    ? `Cloud Firestore database is not enabled yet on "${FIREBASE_PROJECT_ID}"`
+                    : `Unable to reach Cloud Firestore on "${FIREBASE_PROJECT_ID}"`}
+                </p>
+                <p className="text-xs text-amber-800 leading-relaxed">
+                  {firestoreStatus === 'unconfigured'
+                    ? `The storefront is currently displaying the built-in catalog safely. Open Firebase Console -> ${FIREBASE_PROJECT_ID} -> Build -> Firestore Database -> Create database, and deploy your security rules to enable live cloud sync.`
+                    : 'Your browser appears offline or Firestore requests are being blocked by the network. Changes cannot sync until Cloud Firestore is reachable.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={checkingDb}
+                onClick={async () => {
+                  setCheckingDb(true);
+                  const next = await recheckFirestoreConnection();
+                  setCheckingDb(false);
+                  if (next === 'connected') {
+                    notify('Connected to Cloud Firestore successfully.', 'success');
+                  } else if (next === 'unconfigured') {
+                    notify(
+                      `Cloud Firestore is still disabled on ${FIREBASE_PROJECT_ID}. Create the (default) database in Firebase Console first.`,
+                      'error'
+                    );
+                  } else {
+                    notify('Firestore is still unreachable. Check your internet connection.', 'error');
+                  }
+                }}
+                className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-[#27272A] disabled:opacity-60 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checkingDb ? 'animate-spin' : ''}`} />
+                {checkingDb ? 'Checking...' : 'Retry Connection'}
+              </button>
+            </div>
+          )}
 
           {activeTab === 'overview' && (
             <AdminOverviewSection

@@ -25,7 +25,6 @@ export function ProductDetailModal() {
     reviews,
     submitReview,
     user,
-    signInWithGoogle,
     settings,
     formatPrice,
     t,
@@ -419,10 +418,14 @@ export function ProductDetailModal() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => void signInWithGoogle()}
+                  onClick={() => {
+                    setSelectedProduct(null);
+                    setView('account');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
                   className="text-xs font-medium text-[#DC2626] hover:underline cursor-pointer"
                 >
-                  {t('continueWithGoogle')}
+                  {t('signIn')}
                 </button>
               )}
             </div>

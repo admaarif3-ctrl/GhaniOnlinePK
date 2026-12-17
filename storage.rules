@@ -1,0 +1,76 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        (
+          ('firebase' in request.auth.token) &&
+          ('sign_in_provider' in request.auth.token.firebase) &&
+          request.auth.token.firebase.sign_in_provider == 'google.com' &&
+          ('email' in request.auth.token) &&
+          request.auth.token.email is string &&
+          request.auth.token.email.size() >= 3
+        )
+      );
+    }
+
+    function isOwnerAdmin() {
+      return isVerified() &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'admaarif3@gmail.com';
+    }
+
+    function isActiveFirestoreAdmin() {
+      return isVerified() &&
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid)) &&
+        firestore.get(/databases/(default)/documents/admins/$(request.auth.uid)).data.isActive == true;
+    }
+
+    function canManageMedia() {
+      return isOwnerAdmin() || isActiveFirestoreAdmin();
+    }
+
+    function isValidImageUpload() {
+      return request.resource != null &&
+        request.resource.size <= 10 * 1024 * 1024 &&
+        request.resource.contentType != null &&
+        request.resource.contentType.matches('image/.*');
+    }
+
+    // Storefront product images, hero banners, campaigns & branding logos
+    match /products/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if canManageMedia() && isValidImageUpload();
+      allow delete: if canManageMedia();
+    }
+
+    match /branding/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if canManageMedia() && isValidImageUpload();
+      allow delete: if canManageMedia();
+    }
+
+    match /logos/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if canManageMedia() && isValidImageUpload();
+      allow delete: if canManageMedia();
+    }
+
+    match /banners/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if canManageMedia() && isValidImageUpload();
+      allow delete: if canManageMedia();
+    }
+
+    // Default deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

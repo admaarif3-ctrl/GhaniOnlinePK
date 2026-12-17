@@ -16,6 +16,7 @@ import {
 import { useStore } from '../context/StoreContext';
 import { formatSafeEmail, formatSafeIdentityName } from '../lib/firebase';
 import type { Order, OrderStatus, SavedAddress } from '../types';
+import { AuthCard } from './AuthCard';
 import { ProductCard } from './ProductCard';
 import { OfficialLogoMark, ProductImage } from './ProductVisual';
 
@@ -30,9 +31,11 @@ const TRACKING_STEPS: OrderStatus[] = [
 export function AccountPage() {
   const {
     user,
+    authSnapshot,
     resolvedUserEmail,
     userProfile,
-    signInWithGoogle,
+    sendVerificationEmailToUser,
+    refreshAuthSession,
     signOutUser,
     updateCustomerProfile,
     orders,
@@ -94,26 +97,8 @@ export function AccountPage() {
 
   if (!user) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-16">
-        <div className="bg-white border border-[#E4E4E7] rounded-2xl p-8 sm:p-10 text-center shadow-sm">
-          <OfficialLogoMark sizeClass="w-24 h-24 sm:w-28 sm:h-28" className="mx-auto mb-5" />
-          <p className="text-xs uppercase tracking-[0.2em] text-[#DC2626] font-semibold mb-1.5">
-            {settings.storeName || 'GHANI-ONLINE STORE'}
-          </p>
-          <h1 className="font-display text-2xl font-semibold text-[#09090B] mb-2">
-            {t('signInHeading')}
-          </h1>
-          <p className="text-sm text-[#71717A] mb-6 leading-relaxed">
-            {t('signInSub')}
-          </p>
-          <button
-            type="button"
-            onClick={() => void signInWithGoogle()}
-            className="w-full py-3.5 rounded-lg bg-[#09090B] text-white text-sm font-semibold hover:bg-[#DC2626] transition-colors cursor-pointer"
-          >
-            {t('continueWithGoogle')}
-          </button>
-        </div>
+      <div className="max-w-lg mx-auto px-4 py-12 sm:py-16">
+        <AuthCard />
       </div>
     );
   }
@@ -219,6 +204,30 @@ export function AccountPage() {
           </button>
         </div>
       </div>
+
+      {authSnapshot && !authSnapshot.isAccountVerified && (
+        <div className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
+          <span>
+            Your email address is not verified yet. Check your inbox or resend a verification link.
+          </span>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void sendVerificationEmailToUser()}
+              className="px-3 py-1.5 rounded-lg bg-amber-700 text-white font-semibold hover:bg-amber-800 cursor-pointer"
+            >
+              Send Verification Email
+            </button>
+            <button
+              type="button"
+              onClick={() => void refreshAuthSession()}
+              className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-900 font-semibold hover:bg-amber-100 cursor-pointer"
+            >
+              Refresh Status
+            </button>
+          </div>
+        </div>
+      )}
 
       {userProfile?.isBlocked && (
         <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800">
