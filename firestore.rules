@@ -28,9 +28,16 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isBootstrappedSuperAdmin() {
+      return isSignedIn() &&
+        (('email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() == 'admaarif3@gmail.com') ||
+         ('email' in request.auth && request.auth.email is string && request.auth.email.lower() == 'admaarif3@gmail.com'));
+    }
+
     function isVerified() {
       return isSignedIn() && (
         request.auth.token.email_verified == true ||
+        isBootstrappedSuperAdmin() ||
         (
           ('firebase' in request.auth.token) &&
           ('sign_in_provider' in request.auth.token.firebase) &&
@@ -44,13 +51,6 @@ service cloud.firestore {
 
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
-    }
-
-    function isBootstrappedSuperAdmin() {
-      return isVerified() &&
-        ('email' in request.auth.token) &&
-        request.auth.token.email is string &&
-        request.auth.token.email.lower() == 'admaarif3@gmail.com';
     }
 
     function hasActiveAdminDoc() {
@@ -117,6 +117,7 @@ service cloud.firestore {
         'description', 'descriptionUr', 'descriptionAr', 'currencyCode',
         'purchasePrice', 'originalPrice', 'discountedPrice',
         'stock', 'images', 'specifications', 'colors', 'ramOptions', 'storageOptions',
+        'condition', 'batteryHealth',
         'rating', 'reviewCount', 'featured', 'bestSeller', 'newArrival',
         'trending', 'specialOffer', 'isActive', 'createdAt', 'updatedAt'
       ]) &&
@@ -142,6 +143,8 @@ service cloud.firestore {
       (!('ramOptions' in data) || (data.ramOptions is list && data.ramOptions.size() <= 10 && (data.ramOptions.size() == 0 || (data.ramOptions[0] is string && data.ramOptions[0].size() <= 40)))) &&
       data.storageOptions is list && data.storageOptions.size() <= 10 &&
       (data.storageOptions.size() == 0 || (data.storageOptions[0] is string && data.storageOptions[0].size() <= 40)) &&
+      (!('condition' in data) || data.condition in ['New', 'Used']) &&
+      (!('batteryHealth' in data) || (data.batteryHealth is string && data.batteryHealth.size() <= 30)) &&
       data.rating is number && data.rating >= 0 && data.rating <= 5 &&
       data.reviewCount is number && data.reviewCount >= 0 && data.reviewCount <= 1000000 &&
       data.featured is bool &&

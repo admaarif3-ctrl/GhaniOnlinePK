@@ -3279,22 +3279,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!file.type.startsWith('image/')) {
         throw new Error('Only image files can be uploaded.');
       }
-      if (file.size > 10 * 1024 * 1024) {
-        throw new Error('Image size must be 10 MB or smaller.');
+      if (file.size > 15 * 1024 * 1024) {
+        throw new Error('Image size must be 15 MB or smaller.');
       }
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const normalizedFolder = (folder || 'uploads').replace(/[^a-zA-Z0-9/_-]/g, '');
-      const storagePath =
-        normalizedFolder === 'branding' || normalizedFolder === 'logos'
-          ? `branding/${Date.now()}_${safeName}`
-          : normalizedFolder === 'hero-slides'
-            ? `banners/${Date.now()}_${safeName}`
-            : `products/${normalizedFolder}/${Date.now()}_${safeName}`;
-      const storageRef = ref(storage, storagePath);
-      const snap = await uploadBytes(storageRef, file, {
-        contentType: file.type || 'image/jpeg',
-      });
-      return await getDownloadURL(snap.ref);
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('upload_preset', 'ghani_store');
+        formData.append('folder', 'ghani_online_shop');
+
+        const res = await fetch('https://api.cloudinary.com/v1_1/jvvi2ios/image/upload', {
+          method: 'POST',
+          body: formData,
+        });
+        const data = (await res.json()) as { secure_url?: string; error?: { message?: string } };
+        if (res.ok && data.secure_url) {
+          return data.secure_url;
+        }
+        throw new Error(data.error?.message || 'Cloudinary upload failed.');
+      } catch (err) {
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const normalizedFolder = (folder || 'uploads').replace(/[^a-zA-Z0-9/_-]/g, '');
+        const storagePath = `products/${normalizedFolder}/${Date.now()}_${safeName}`;
+        const storageRef = ref(storage, storagePath);
+        const snap = await uploadBytes(storageRef, file, {
+          contentType: file.type || 'image/jpeg',
+        });
+        return await getDownloadURL(snap.ref);
+      }
     },
     []
   );

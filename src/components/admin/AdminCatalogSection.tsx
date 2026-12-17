@@ -1,6 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
   Check,
   Edit3,
   Eye,
@@ -17,7 +20,6 @@ import {
   X,
 } from 'lucide-react';
 import { useStore, type AdminModuleKey } from '../../context/StoreContext';
-import { STUDIO_GALLERY_IMAGES } from '../../data/seedCatalog';
 import type { Brand, Category, Product, StockMovementType } from '../../types';
 import { ProductImage } from '../ProductVisual';
 
@@ -109,11 +111,15 @@ export function AdminCatalogSection({
   const [pOriginalPrice, setPOriginalPrice] = useState('285000');
   const [pDiscountedPrice, setPDiscountedPrice] = useState('259000');
   const [pStock, setPStock] = useState('15');
+  const [pCondition, setPCondition] = useState<'New' | 'Used'>('New');
+  const [pBatteryHealth, setPBatteryHealth] = useState('');
   const [pColors, setPColors] = useState('Obsidian Black, Natural Titanium');
   const [pRam, setPRam] = useState('8GB, 12GB');
   const [pStorage, setPStorage] = useState('256GB, 512GB');
-  const [pImages, setPImages] = useState<string[]>([STUDIO_GALLERY_IMAGES[0].url]);
-  const [pImageUrlInput, setPImageUrlInput] = useState('');
+  const [pImages, setPImages] = useState<string[]>([]);
+  const [showCameraModal, setShowCameraModal] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [pSpecs, setPSpecs] = useState({
     display: '',
     processor: '',
@@ -166,11 +172,12 @@ export function AdminCatalogSection({
     setPOriginalPrice('285000');
     setPDiscountedPrice('259000');
     setPStock('15');
+    setPCondition('New');
+    setPBatteryHealth('');
     setPColors('Obsidian Black, Natural Titanium');
     setPRam('8GB, 12GB');
     setPStorage('256GB, 512GB');
-    setPImages([STUDIO_GALLERY_IMAGES[0].url]);
-    setPImageUrlInput('');
+    setPImages([]);
     setPSpecs({
       display: '',
       processor: '',
@@ -222,10 +229,12 @@ export function AdminCatalogSection({
     setPOriginalPrice(String(prod.originalPrice));
     setPDiscountedPrice(String(prod.discountedPrice));
     setPStock(String(initialEditStockRef.current));
+    setPCondition(prod.condition || 'New');
+    setPBatteryHealth(prod.batteryHealth || '');
     setPColors(prod.colors.join(', '));
     setPRam((prod.ramOptions || []).join(', '));
     setPStorage(prod.storageOptions.join(', '));
-    setPImages(prod.images.length > 0 ? prod.images : [STUDIO_GALLERY_IMAGES[0].url]);
+    setPImages(prod.images.length > 0 ? prod.images : []);
     setPSpecs({
       display: prod.specifications.display || '',
       processor: prod.specifications.processor || '',
@@ -245,30 +254,66 @@ export function AdminCatalogSection({
     });
   };
 
-  const handleMultiImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
-    setUploadingImg(true);
-    let uploadedCount = 0;
+  const startCamera = async () => {
+    setShowCameraModal(true);
     try {
-      for (const file of files.slice(0, 8)) {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      setCameraStream(stream);
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+      }
+    } catch {
+      notify('Unable to access camera. Check device camera permissions or use file upload.', 'error');
+      setShowCameraModal(false);
+    }
+  };
+
+  const stopCamera = () => {
+    if (cameraStream) {
+      cameraStream.getTracks().forEach((track) => track.stop());
+      setCameraStream(null);
+    }
+    setShowCameraModal(false);
+  };
+
+  const capturePhoto = async () => {
+    if (!videoRef.current) return;
+    const video = videoRef.current;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth || 1280;
+    canvas.height = video.videoHeight || 720;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    canvas.toBlob(async (blob) => {
+      if (!blob) return;
+      const file = new File([blob], `camera_capture_${Date.now()}.jpg`, { type: 'image/jpeg' });
+      setUploadingImg(true);
+      try {
         const url = await uploadProductImage(file, editingProduct?.id || 'mobiles');
         setPImages((prev) => [...prev.slice(0, 7), url]);
-        uploadedCount += 1;
+        notify('Photo captured & uploaded to Cloudinary successfully.', 'success');
+        stopCamera();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Upload failed.';
+        notify(msg, 'error');
+      } finally {
+        setUploadingImg(false);
       }
-      if (uploadedCount > 0) {
-        notify(`${uploadedCount} image${uploadedCount > 1 ? 's' : ''} uploaded.`, 'success');
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Storage upload failed.';
-      notify(
-        `Upload note: ${msg} — you can also paste an HTTPS image URL or pick a studio visual below.`,
-        'error'
-      );
-    } finally {
-      setUploadingImg(false);
-      e.target.value = '';
-    }
+    }, 'image/jpeg', 0.92);
+  };
+
+  const moveImage = (index: number, direction: 'left' | 'right') => {
+    const nextIdx = direction === 'left' ? index - 1 : index + 1;
+    if (nextIdx < 0 || nextIdx >= pImages.length) return;
+    const copy = [...pImages];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(nextIdx, 0, moved);
+    setPImages(copy);
   };
 
   const handleSaveProductSubmit = async (e: React.FormEvent, stayOnPage = false) => {
@@ -363,7 +408,9 @@ export function AdminCatalogSection({
               ? { stock: parsedStockNum }
               : { stock: undefined }
             : { stock: parsedStockNum }),
-          images: pImages,
+          images: pImages.length > 0 ? pImages : ['https://images.unsplash.com/photo-1511707171634-5f897ff02aa9'],
+          condition: pCondition,
+          batteryHealth: pBatteryHealth.trim() || undefined,
           specifications: cleanedSpecs,
           colors: parseCsvList(pColors),
           ramOptions: parsedRam,
@@ -555,6 +602,29 @@ export function AdminCatalogSection({
                 Live stock: <span className="font-semibold text-[#09090B]">{editingProduct.stock ?? 0}</span>. Leave unchanged to preserve live stock while editing details.
               </p>
             )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1">Condition *</label>
+            <select
+              value={pCondition}
+              onChange={(e) => setPCondition(e.target.value as 'New' | 'Used')}
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm bg-white"
+            >
+              <option value="New">Brand New (Box Pack)</option>
+              <option value="Used">Used / PTA Approved / Pinned</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1">Battery Health (Optional)</label>
+            <input
+              type="text"
+              value={pBatteryHealth}
+              onChange={(e) => setPBatteryHealth(e.target.value)}
+              placeholder="e.g. 95% / Original"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
+            />
           </div>
 
           {/* Pricing Section (PKR) */}
@@ -774,78 +844,171 @@ export function AdminCatalogSection({
           </div>
         </div>
 
-        {/* Multi-Image Upload & Gallery */}
-        <div className="pt-4 border-t border-[#E4E4E7] space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#71717A]">
-            Product Images ({pImages.length}/8)
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {pImages.map((img, i) => (
-              <div
-                key={`${img}-${i}`}
-                className="relative w-18 h-14 rounded-lg overflow-hidden border border-[#E4E4E7]"
+        {/* Multi-Image Upload, Camera & Gallery */}
+        <div className="pt-4 border-t border-[#E4E4E7] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#09090B]">
+                Product Photos ({pImages.length}/8)
+              </p>
+              <p className="text-[11px] text-[#71717A]">
+                First image is the main storefront picture. Use camera or choose files from your device.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void startCamera()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#DC2626] text-white text-xs font-semibold hover:bg-[#B91C1C] cursor-pointer"
               >
-                <ProductImage src={img} alt={`Preview ${i + 1}`} />
+                <Camera className="w-4 h-4" />
+                Take Photo (Camera)
+              </button>
+              <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer">
+                <Upload className="w-4 h-4" />
+                {uploadingImg ? 'Uploading...' : 'Choose from Gallery / Computer'}
+                <input
+                  type="file"
+                  multiple
+                  accept="image/*"
+                  onChange={async (e) => {
+                    const files = Array.from(e.target.files || []);
+                    if (files.length === 0) return;
+                    setUploadingImg(true);
+                    let count = 0;
+                    try {
+                      for (const file of files.slice(0, 8)) {
+                        const url = await uploadProductImage(file, editingProduct?.id || 'mobiles');
+                        setPImages((prev) => [...prev.slice(0, 7), url]);
+                        count++;
+                      }
+                      if (count > 0) notify(`${count} image(s) uploaded via Cloudinary.`, 'success');
+                    } catch (err) {
+                      const msg = err instanceof Error ? err.message : 'Upload failed.';
+                      notify(msg, 'error');
+                    } finally {
+                      setUploadingImg(false);
+                      e.target.value = '';
+                    }
+                  }}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </div>
+
+          {pImages.length === 0 ? (
+            <div className="p-8 rounded-2xl border-2 border-dashed border-[#E4E4E7] bg-[#FAFAFA] text-center space-y-2">
+              <Camera className="w-8 h-8 text-[#A1A1AA] mx-auto" />
+              <p className="text-xs font-semibold text-[#09090B]">No photos added yet</p>
+              <p className="text-[11px] text-[#71717A]">
+                Capture photos with your camera or select pictures from your gallery.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {pImages.map((img, i) => (
+                <div
+                  key={`${img}-${i}`}
+                  className="relative group aspect-[4/3] rounded-xl overflow-hidden border border-[#E4E4E7] bg-[#F4F4F5]"
+                >
+                  <ProductImage src={img} alt={`Product ${i + 1}`} />
+                  {i === 0 && (
+                    <span className="absolute top-2 start-2 px-2 py-0.5 rounded bg-[#09090B] text-white text-[10px] font-bold">
+                      Main Photo
+                    </span>
+                  )}
+                  <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5 p-1">
+                    {i > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => moveImage(i, 'left')}
+                        title="Move Left"
+                        className="p-1.5 rounded-lg bg-white text-[#09090B] hover:bg-zinc-100 cursor-pointer"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {i < pImages.length - 1 && (
+                      <button
+                        type="button"
+                        onClick={() => moveImage(i, 'right')}
+                        title="Move Right"
+                        className="p-1.5 rounded-lg bg-white text-[#09090B] hover:bg-zinc-100 cursor-pointer"
+                      >
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setPImages((prev) => prev.filter((_, idx) => idx !== i))}
+                      title="Delete Photo"
+                      className="p-1.5 rounded-lg bg-red-600 text-white hover:bg-red-700 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Live Camera Modal */}
+        {showCameraModal && (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={stopCamera}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#09090B] border border-white/15 rounded-2xl max-w-lg w-full p-6 text-white space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-lg font-semibold flex items-center gap-2">
+                  <Camera className="w-5 h-5 text-[#DC2626]" />
+                  Take Product Photo
+                </h3>
                 <button
                   type="button"
-                  onClick={() => setPImages((prev) => prev.filter((_, idx) => idx !== i))}
-                  className="absolute top-0.5 right-0.5 bg-black/75 text-white rounded-full p-0.5 cursor-pointer"
+                  onClick={stopCamera}
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-5 h-5" />
                 </button>
               </div>
-            ))}
-          </div>
 
-          <div className="flex flex-wrap gap-2 items-center">
-            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#F4F4F5] border border-[#E4E4E7] text-xs font-medium cursor-pointer hover:bg-[#E4E4E7]">
-              <Upload className="w-3.5 h-3.5" />
-              {uploadingImg ? 'Uploading...' : 'Upload Multiple Images'}
-              <input
-                type="file"
-                multiple
-                accept="image/*"
-                onChange={handleMultiImageUpload}
-                className="hidden"
-              />
-            </label>
-            <input
-              type="url"
-              value={pImageUrlInput}
-              onChange={(e) => setPImageUrlInput(e.target.value)}
-              placeholder="Or paste HTTPS image URL..."
-              className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (pImageUrlInput.trim()) {
-                  setPImages((prev) => [...prev.slice(0, 7), pImageUrlInput.trim()]);
-                  setPImageUrlInput('');
-                }
-              }}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#09090B] text-white text-xs font-medium cursor-pointer"
-            >
-              <ImagePlus className="w-3.5 h-3.5" />
-              Add URL
-            </button>
-          </div>
+              <div className="aspect-[4/3] rounded-xl overflow-hidden bg-black relative border border-white/10">
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover"
+                />
+              </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {STUDIO_GALLERY_IMAGES.map((g) => (
-              <button
-                key={g.url}
-                type="button"
-                onClick={() =>
-                  setPImages((prev) => (prev.includes(g.url) ? prev : [...prev.slice(0, 7), g.url]))
-                }
-                className="px-2.5 py-1 rounded border border-[#E4E4E7] text-[11px] text-[#52525B] hover:border-[#DC2626] cursor-pointer"
-              >
-                + {g.label}
-              </button>
-            ))}
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={stopCamera}
+                  className="px-4 py-2.5 rounded-lg border border-white/20 text-xs font-semibold text-zinc-300 hover:bg-white/10 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={uploadingImg}
+                  onClick={() => void capturePhoto()}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#DC2626] text-white text-xs font-semibold hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
+                >
+                  <Camera className="w-4 h-4" />
+                  {uploadingImg ? 'Uploading to Cloudinary...' : 'Capture & Upload Photo'}
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Technical Specifications */}
         <div className="pt-4 border-t border-[#E4E4E7]">

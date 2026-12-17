@@ -44,6 +44,11 @@ export function ProductCard({ product }: { product: Product }) {
           fallbackLabel={localized.name}
           className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
         />
+        {product.condition && (
+          <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full bg-black/80 text-white text-[10px] font-semibold tracking-wider backdrop-blur-xs z-10">
+            {product.condition === 'Used' ? 'USED' : 'BRAND NEW'}
+          </span>
+        )}
         <button
           type="button"
           onClick={(e) => {

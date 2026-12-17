@@ -121,6 +121,8 @@ export interface Product {
   colors: string[];
   ramOptions?: string[];
   storageOptions: string[];
+  condition?: 'New' | 'Used';
+  batteryHealth?: string;
   rating: number;
   reviewCount: number;
   featured: boolean;
