@@ -67,6 +67,29 @@ export interface ActivityLog {
   createdAt?: unknown;
 }
 
+export type StockMovementType =
+  | 'initial_stock'
+  | 'manual_adjustment'
+  | 'manual_edit'
+  | 'order_deduction'
+  | 'order_restoration'
+  | 'product_deleted';
+
+export interface StockMovement {
+  id: string;
+  productId: string;
+  productName: string;
+  movementType: StockMovementType;
+  previousStock: number;
+  delta: number;
+  newStock: number;
+  reason: string;
+  referenceId?: string;
+  actorUid: string;
+  actorLabel: string;
+  createdAt?: unknown;
+}
+
 export interface ProductSpecifications {
   display?: string;
   processor?: string;
@@ -236,6 +259,8 @@ export interface Order {
   deliveryCharge: number;
   totalAmount: number;
   status: OrderStatus;
+  stockDeducted?: boolean;
+  stockRestored?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

@@ -95,22 +95,27 @@ export function AdminOrdersSection({
 
   const handleSaveOrderEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingOrder) return;
+    if (!editingOrder || savingOrder) return;
     setSavingOrder(true);
-    await editOrderDetails(editingOrder.id, {
-      customerName: eName,
-      customerPhone: ePhone,
-      customerEmail: eEmail,
-      country: eCountry,
-      city: eCity,
-      address: eAddress,
-      orderNotes: eNotes,
-      deliveryCharge: Number(eDelivery) || 0,
-      discountAmount: Number(eDiscount) || 0,
-      status: eStatus,
-    });
-    setSavingOrder(false);
-    setEditingOrder(null);
+    try {
+      await editOrderDetails(editingOrder.id, {
+        customerName: eName,
+        customerPhone: ePhone,
+        customerEmail: eEmail,
+        country: eCountry,
+        city: eCity,
+        address: eAddress,
+        orderNotes: eNotes,
+        deliveryCharge: Number(eDelivery) || 0,
+        discountAmount: Number(eDiscount) || 0,
+        status: eStatus,
+      });
+      setEditingOrder(null);
+    } catch {
+      // Notification handled by StoreContext
+    } finally {
+      setSavingOrder(false);
+    }
   };
 
   const exportOrdersCsv = () => {
@@ -261,7 +266,7 @@ export function AdminOrdersSection({
                       aria-label={`Change status for ${order.orderNumber}`}
                       value={order.status}
                       onChange={(e) =>
-                        void updateOrderStatus(order.id, e.target.value as OrderStatus)
+                        void updateOrderStatus(order.id, e.target.value as OrderStatus).catch(() => {})
                       }
                       className="px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] bg-white text-xs font-medium cursor-pointer"
                     >
@@ -278,7 +283,7 @@ export function AdminOrdersSection({
                         <>
                           <button
                             type="button"
-                            onClick={() => void updateOrderStatus(order.id, 'Confirmed')}
+                            onClick={() => void updateOrderStatus(order.id, 'Confirmed').catch(() => {})}
                             title="Confirm Order"
                             className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 cursor-pointer"
                           >

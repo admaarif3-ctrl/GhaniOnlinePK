@@ -22,6 +22,7 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -93,6 +94,8 @@ import type {
   RefundStatus,
   Review,
   SavedAddress,
+  StockMovement,
+  StockMovementType,
   StoreSettings,
   TransactionRecord,
   UserProfile,
@@ -199,6 +202,7 @@ interface StoreContextValue {
   adminInvites: AdminInvite[];
   adminUids: string[];
   activityLogs: ActivityLog[];
+  stockMovements: StockMovement[];
   settings: StoreSettings;
   isUsingSeedProducts: boolean;
   legacyNonPkrProducts: Product[];
@@ -295,7 +299,36 @@ interface StoreContextValue {
   // Admin & Super Admin Operations
   seedOfficialCatalog: () => Promise<void>;
   migrateProductPricesToPkr: (exchangeRate: number, productIds?: string[]) => Promise<void>;
-  saveProduct: (product: Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => Promise<void>;
+  saveProduct: (
+    product: Omit<Product, 'id' | 'createdAt' | 'updatedAt' | 'stock'> & {
+      id?: string;
+      stock?: number;
+    },
+    options?: {
+      preserveExistingStock?: boolean;
+      stockReason?: string;
+    }
+  ) => Promise<void>;
+  updateProductPartial: (
+    productId: string,
+    updates: Partial<
+      Pick<
+        Product,
+        | 'featured'
+        | 'bestSeller'
+        | 'newArrival'
+        | 'trending'
+        | 'specialOffer'
+        | 'isActive'
+        | 'discountedPrice'
+      >
+    >,
+    actionLabel?: string
+  ) => Promise<void>;
+  adjustProductStock: (
+    productId: string,
+    params: { mode: 'set' | 'delta'; value: number; reason?: string }
+  ) => Promise<number>;
   deleteProduct: (productId: string) => Promise<void>;
   uploadProductImage: (file: File, folder: string) => Promise<string>;
   saveCategory: (category: Omit<Category, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => Promise<void>;
@@ -485,6 +518,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [adminRecords, setAdminRecords] = useState<AdminUserRecord[]>([]);
   const [adminInvites, setAdminInvites] = useState<AdminInvite[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
+  const [catalogInitialized, setCatalogInitialized] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ghani_catalog_initialized') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const savingProductLockRef = useRef<Set<string>>(new Set());
+  const deletingProductLockRef = useRef<Set<string>>(new Set());
+  const stockMutationLockRef = useRef<Set<string>>(new Set());
   const [gatewayStatus, setGatewayStatus] = useState<GatewayStatus>(DEFAULT_GATEWAY_STATUS);
   const [firestoreStatus, setFirestoreStatus] = useState<FirestoreConnectionStatus>('checking');
 
@@ -1364,10 +1408,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
+    const unsubStockMovements = onSnapshot(
+      query(collection(db, 'stockMovements'), limit(150)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<StockMovement, 'id'>),
+        }));
+        list.sort((a, b) => {
+          const at = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          const bt = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          return bt - at;
+        });
+        setStockMovements(list);
+      },
+      (error) => {
+        if (isFirestoreConnectionError(error)) {
+          void recheckFirestoreConnection();
+        } else {
+          console.warn('Stock movements listener notice:', error);
+        }
+      }
+    );
+
     return () => {
       unsubCoupons();
       unsubCustomers();
       unsubAdmins();
+      unsubStockMovements();
     };
   }, [authReady, isAdmin, recheckFirestoreConnection]);
 
@@ -1427,18 +1495,45 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [authReady, isSuperAdmin, recheckFirestoreConnection]);
 
-  const isUsingSeedProducts = productsLoaded && firestoreProducts.length === 0;
+  useEffect(() => {
+    if (firestoreProducts.length > 0 && !catalogInitialized) {
+      setCatalogInitialized(true);
+      try {
+        localStorage.setItem('ghani_catalog_initialized', '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [firestoreProducts.length, catalogInitialized]);
+
+  const markCatalogInitialized = useCallback(() => {
+    setCatalogInitialized(true);
+    try {
+      localStorage.setItem('ghani_catalog_initialized', '1');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const isUsingSeedProducts =
+    productsLoaded && firestoreProducts.length === 0 && !catalogInitialized;
 
   const products = useMemo(() => {
-    if (!productsLoaded || firestoreProducts.length === 0) {
+    if (!productsLoaded) {
       return DEFAULT_PRODUCTS;
     }
+    if (firestoreProducts.length === 0) {
+      return catalogInitialized ? [] : DEFAULT_PRODUCTS;
+    }
     return firestoreProducts.filter((p) => p.isActive);
-  }, [firestoreProducts, productsLoaded]);
+  }, [firestoreProducts, productsLoaded, catalogInitialized]);
 
   const allProductsForAdmin = useMemo(() => {
-    return firestoreProducts.length > 0 ? firestoreProducts : DEFAULT_PRODUCTS;
-  }, [firestoreProducts]);
+    if (firestoreProducts.length > 0) {
+      return firestoreProducts;
+    }
+    return catalogInitialized ? [] : DEFAULT_PRODUCTS;
+  }, [firestoreProducts, catalogInitialized]);
 
   const categories = useMemo(() => {
     if (!categoriesLoaded || firestoreCategories.length === 0) {
@@ -2058,6 +2153,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const paymentStatus: PaymentStatus =
         payload.paymentMeta?.paymentStatus || (isOnlineGatewayMethod ? 'paid' : 'pending');
 
+      const orderItemsSnapshot = cart.slice(0, 30).map((item) => ({
+        productId: item.productId,
+        name: item.name.slice(0, 160),
+        brand: item.brand.slice(0, 60),
+        image: item.image.slice(0, 1000),
+        price: item.price,
+        quantity: item.quantity,
+        color: item.color.slice(0, 60),
+        storage: item.storage.slice(0, 40),
+      }));
+
+      const initialStatus: OrderStatus = paymentStatus === 'paid' ? 'Confirmed' : 'New Order';
+      const deductImmediately = initialStatus === 'Confirmed';
+
+      // Aggregate quantities per productId so multi-variant items never double-overwrite
+      const qtyByProduct = new Map<string, { name: string; qty: number }>();
+      for (const item of orderItemsSnapshot) {
+        const prev = qtyByProduct.get(item.productId);
+        qtyByProduct.set(item.productId, {
+          name: item.name,
+          qty: (prev?.qty || 0) + Math.max(1, Math.floor(Number(item.quantity) || 1)),
+        });
+      }
+
       const orderDoc = {
         orderNumber,
         userId: user.uid,
@@ -2084,57 +2203,126 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...(payload.paymentMeta?.cardLast4
           ? { cardLast4: payload.paymentMeta.cardLast4.slice(0, 8) }
           : {}),
-        items: cart.slice(0, 30).map((item) => ({
-          productId: item.productId,
-          name: item.name.slice(0, 160),
-          brand: item.brand.slice(0, 60),
-          image: item.image.slice(0, 1000),
-          price: item.price,
-          quantity: item.quantity,
-          color: item.color.slice(0, 60),
-          storage: item.storage.slice(0, 40),
-        })),
+        items: orderItemsSnapshot,
         subtotal,
         discountAmount,
         couponCode: appliedCoupon ? appliedCoupon.code : '',
         deliveryCharge,
         totalAmount: finalTotal,
-        status: (paymentStatus === 'paid' ? 'Confirmed' : 'New Order') as OrderStatus,
+        status: initialStatus,
+        stockDeducted: deductImmediately,
+        stockRestored: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
 
       const path = `orders/${orderId}`;
-      try {
-        await setDoc(doc(db, 'orders', orderId), orderDoc);
-      } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, path);
-      }
-
-      // Record Transaction Ledger Entry
       const txId = `tx-${orderId}`;
+      const actorLabel = formatSafeEmail(
+        resolvedUserEmail || user.email,
+        'Ghani Owner (Protected)'
+      ) || 'Customer';
+
       try {
-        await setDoc(doc(db, 'transactions', txId), {
-          userId: user.uid,
-          orderId,
-          orderNumber,
-          amount: finalTotal,
-          currencyCode: 'PKR',
-          paymentMethod: payload.paymentMethod,
-          gatewayProvider:
-            payload.paymentMeta?.gatewayProvider ||
-            (isOnlineGatewayMethod ? settings.paymentConfig?.cardGatewayProvider || 'Stripe' : 'Manual'),
-          transactionRef: payload.paymentMeta?.transactionRef || orderNumber,
-          paymentBrand: payload.paymentMeta?.paymentBrand || payload.paymentMethod,
-          cardLast4: payload.paymentMeta?.cardLast4 || '',
-          paymentStatus,
-          refundStatus: 'none' as RefundStatus,
-          refundedAmount: 0,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+        await runTransaction(db, async (tx) => {
+          const orderRef = doc(db, 'orders', orderId);
+          const existingOrder = await tx.get(orderRef);
+          if (existingOrder.exists()) {
+            throw new Error(`Order ${orderNumber} already exists.`);
+          }
+
+          const productReads: Array<{
+            pid: string;
+            name: string;
+            qty: number;
+            ref: ReturnType<typeof doc>;
+            snap: Awaited<ReturnType<typeof tx.get>>;
+            deductRef: ReturnType<typeof doc>;
+            deductExists: boolean;
+          }> = [];
+
+          for (const [pid, info] of qtyByProduct.entries()) {
+            const pRef = doc(db, 'products', pid);
+            const pSnap = await tx.get(pRef);
+            const deductRef = doc(db, 'stockMovements', `sm-deduct-${orderId}-${pid}`);
+            const deductSnap = await tx.get(deductRef);
+            productReads.push({
+              pid,
+              name: info.name,
+              qty: info.qty,
+              ref: pRef,
+              snap: pSnap,
+              deductRef,
+              deductExists: deductSnap.exists(),
+            });
+          }
+
+          if (deductImmediately) {
+            for (const entry of productReads) {
+              if (entry.snap.exists()) {
+                const liveStock = Math.max(0, Math.floor(Number((entry.snap.data() as Product).stock ?? 0)));
+                if (liveStock < entry.qty) {
+                  throw new Error(
+                    `Insufficient stock for "${entry.name}". Only ${liveStock} unit(s) available.`
+                  );
+                }
+              }
+            }
+          }
+
+          tx.set(orderRef, orderDoc);
+          tx.set(doc(db, 'transactions', txId), {
+            userId: user.uid,
+            orderId,
+            orderNumber,
+            amount: finalTotal,
+            currencyCode: 'PKR',
+            paymentMethod: payload.paymentMethod,
+            gatewayProvider:
+              payload.paymentMeta?.gatewayProvider ||
+              (isOnlineGatewayMethod ? settings.paymentConfig?.cardGatewayProvider || 'Stripe' : 'Manual'),
+            transactionRef: payload.paymentMeta?.transactionRef || orderNumber,
+            paymentBrand: payload.paymentMeta?.paymentBrand || payload.paymentMethod,
+            cardLast4: payload.paymentMeta?.cardLast4 || '',
+            paymentStatus,
+            refundStatus: 'none' as RefundStatus,
+            refundedAmount: 0,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+
+          if (deductImmediately) {
+            for (const entry of productReads) {
+              if (entry.snap.exists() && !entry.deductExists) {
+                const liveStock = Math.max(0, Math.floor(Number((entry.snap.data() as Product).stock ?? 0)));
+                const nextStock = Math.max(0, liveStock - entry.qty);
+                tx.update(entry.ref, {
+                  stock: nextStock,
+                  updatedAt: serverTimestamp(),
+                });
+                tx.set(entry.deductRef, {
+                  productId: entry.pid,
+                  productName: entry.name.slice(0, 160),
+                  movementType: 'order_deduction' as StockMovementType,
+                  previousStock: liveStock,
+                  delta: nextStock - liveStock,
+                  newStock: nextStock,
+                  reason: `Order ${orderNumber} placed & paid`,
+                  referenceId: orderId,
+                  actorUid: user.uid,
+                  actorLabel: actorLabel.slice(0, 150),
+                  createdAt: serverTimestamp(),
+                });
+              }
+            }
+          }
         });
       } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, `transactions/${txId}`);
+        if (error instanceof Error && error.message.startsWith('Insufficient stock')) {
+          notify(error.message, 'error');
+          throw error;
+        }
+        handleFirestoreError(error, OperationType.CREATE, path);
       }
 
       clearCart();
@@ -2149,6 +2337,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
     [
       user,
+      resolvedUserEmail,
       authSnapshot,
       userProfile,
       cart,
@@ -2211,26 +2400,106 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           throw new Error(data.error || 'Refund failed at payment gateway.');
         }
 
-        await updateDoc(doc(db, 'orders', order.id), {
-          paymentStatus: 'refunded',
-          refundStatus: 'refunded',
-          refundedAmount: data.refundedAmountPkr || order.totalAmount,
-          status: 'Cancelled',
-          updatedAt: serverTimestamp(),
-        });
+        const actorLabel = formatSafeEmail(
+          resolvedUserEmail || user.email,
+          'Ghani Owner (Protected)'
+        ) || 'Admin';
 
-        const txId = `tx-${order.id}`;
-        const txRef = doc(db, 'transactions', txId);
-        const txSnap = await getDoc(txRef);
-        if (txSnap.exists()) {
-          await updateDoc(txRef, {
+        await runTransaction(db, async (tx) => {
+          const orderRef = doc(db, 'orders', order.id);
+          const orderSnap = await tx.get(orderRef);
+          const txRef = doc(db, 'transactions', `tx-${order.id}`);
+          const txSnap = await tx.get(txRef);
+
+          const liveOrder = (orderSnap.exists() ? orderSnap.data() : order) as Order;
+          const qtyByProduct = new Map<string, { name: string; qty: number }>();
+          for (const item of liveOrder.items || []) {
+            const prev = qtyByProduct.get(item.productId);
+            qtyByProduct.set(item.productId, {
+              name: item.name,
+              qty: (prev?.qty || 0) + Math.max(1, Math.floor(Number(item.quantity) || 1)),
+            });
+          }
+
+          const restorePlan: Array<{
+            pid: string;
+            name: string;
+            qty: number;
+            pRef: ReturnType<typeof doc>;
+            pSnap: Awaited<ReturnType<typeof tx.get>>;
+            deductSnap: Awaited<ReturnType<typeof tx.get>>;
+            restoreRef: ReturnType<typeof doc>;
+            restoreSnap: Awaited<ReturnType<typeof tx.get>>;
+          }> = [];
+
+          for (const [pid, info] of qtyByProduct.entries()) {
+            const pRef = doc(db, 'products', pid);
+            const pSnap = await tx.get(pRef);
+            const deductSnap = await tx.get(
+              doc(db, 'stockMovements', `sm-deduct-${order.id}-${pid}`)
+            );
+            const restoreRef = doc(db, 'stockMovements', `sm-restore-${order.id}-${pid}`);
+            const restoreSnap = await tx.get(restoreRef);
+            restorePlan.push({
+              pid,
+              name: info.name,
+              qty: info.qty,
+              pRef,
+              pSnap,
+              deductSnap,
+              restoreRef,
+              restoreSnap,
+            });
+          }
+
+          let restoredAny = Boolean(liveOrder.stockRestored);
+          for (const entry of restorePlan) {
+            if (entry.deductSnap.exists() && !entry.restoreSnap.exists() && entry.pSnap.exists()) {
+              const liveStock = Math.max(0, Math.floor(Number((entry.pSnap.data() as Product).stock ?? 0)));
+              const deductedQty = Math.abs(
+                Number((entry.deductSnap.data() as StockMovement).delta ?? entry.qty)
+              ) || entry.qty;
+              const nextStock = liveStock + deductedQty;
+              tx.update(entry.pRef, {
+                stock: nextStock,
+                updatedAt: serverTimestamp(),
+              });
+              tx.set(entry.restoreRef, {
+                productId: entry.pid,
+                productName: entry.name.slice(0, 160),
+                movementType: 'order_restoration' as StockMovementType,
+                previousStock: liveStock,
+                delta: deductedQty,
+                newStock: nextStock,
+                reason: `Refunded order ${liveOrder.orderNumber}`,
+                referenceId: order.id,
+                actorUid: user.uid,
+                actorLabel: actorLabel.slice(0, 150),
+                createdAt: serverTimestamp(),
+              });
+              restoredAny = true;
+            }
+          }
+
+          tx.update(orderRef, {
             paymentStatus: 'refunded',
             refundStatus: 'refunded',
             refundedAmount: data.refundedAmountPkr || order.totalAmount,
-            refundRef: data.refundId || '',
+            status: 'Cancelled',
+            ...(restoredAny ? { stockRestored: true } : {}),
             updatedAt: serverTimestamp(),
           });
-        }
+
+          if (txSnap.exists()) {
+            tx.update(txRef, {
+              paymentStatus: 'refunded',
+              refundStatus: 'refunded',
+              refundedAmount: data.refundedAmountPkr || order.totalAmount,
+              refundRef: data.refundId || '',
+              updatedAt: serverTimestamp(),
+            });
+          }
+        });
 
         void logActivity(
           'Issued Gateway Refund',
@@ -2243,7 +2512,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         throw err;
       }
     },
-    [canAccessModule, user, logActivity, formatPrice, notify]
+    [canAccessModule, user, resolvedUserEmail, logActivity, formatPrice, notify]
   );
 
   const submitReview = useCallback(
@@ -2401,12 +2670,50 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         updatedAt: serverTimestamp(),
       });
       await batch.commit();
+      markCatalogInitialized();
       void logActivity('Catalog Seeded', 'Published official products, categories, brands, campaigns, pages & settings.');
       notify('Official catalog, brands, campaigns, pages & settings published to Firebase.', 'success');
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'batch-seed');
     }
-  }, [isSuperAdmin, logActivity, notify]);
+  }, [isSuperAdmin, logActivity, notify, markCatalogInitialized]);
+
+  const ensureSeedCatalogMaterialized = useCallback(
+    async (excludeProductId?: string) => {
+      if (firestoreProducts.length > 0 || catalogInitialized) return;
+      const batch = writeBatch(db);
+      for (const prod of DEFAULT_PRODUCTS) {
+        if (excludeProductId && prod.id === excludeProductId) continue;
+        batch.set(doc(db, 'products', prod.id), {
+          name: prod.name,
+          brand: prod.brand,
+          category: prod.category,
+          description: prod.description,
+          currencyCode: prod.currencyCode || 'PKR',
+          originalPrice: prod.originalPrice,
+          discountedPrice: prod.discountedPrice,
+          stock: Math.max(0, Math.floor(Number(prod.stock) || 0)),
+          images: prod.images,
+          specifications: prod.specifications,
+          colors: prod.colors,
+          storageOptions: prod.storageOptions,
+          rating: prod.rating,
+          reviewCount: prod.reviewCount,
+          featured: prod.featured,
+          bestSeller: prod.bestSeller,
+          newArrival: prod.newArrival,
+          trending: prod.trending,
+          specialOffer: prod.specialOffer,
+          isActive: prod.isActive,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      markCatalogInitialized();
+    },
+    [firestoreProducts.length, catalogInitialized, markCatalogInitialized]
+  );
 
   const migrateProductPricesToPkr = useCallback(
     async (exchangeRate: number, productIds?: string[]) => {
@@ -2453,84 +2760,518 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const saveProduct = useCallback(
-    async (input: Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
-      if (!canAccessModule('products')) return;
-      const productId = input.id && /^[a-zA-Z0-9_-]+$/.test(input.id)
-        ? input.id
-        : `${slugifyId(input.name)}-${Math.random().toString(36).slice(2, 6)}`;
-      const path = `products/${productId}`;
+    async (
+      input: Omit<Product, 'id' | 'createdAt' | 'updatedAt' | 'stock'> & {
+        id?: string;
+        stock?: number;
+      },
+      options?: {
+        preserveExistingStock?: boolean;
+        stockReason?: string;
+      }
+    ) => {
+      if (!canAccessModule('products') || !user) {
+        notify('You do not have permission to manage products.', 'error');
+        return;
+      }
+      if (firestoreStatus === 'unconfigured' || firestoreStatus === 'offline') {
+        const msg =
+          firestoreStatus === 'unconfigured'
+            ? 'Cloud Firestore is not enabled yet on your Firebase project. Enable Firestore first to save products.'
+            : 'Cannot save product while offline. Check your connection and retry.';
+        notify(msg, 'error');
+        throw new Error(msg);
+      }
+
+      const cleanName = (input.name || '').trim().slice(0, 160);
+      const cleanBrand = (input.brand || '').trim().slice(0, 60);
+      const cleanCategory = (input.category || '').trim().slice(0, 60);
+      const cleanDescription = (input.description || '').trim().slice(0, 3000);
+      const modelNumber = (input.modelNumber || '').trim().slice(0, 80);
+
+      if (cleanName.length < 2) {
+        const msg = 'Product name must be at least 2 characters.';
+        notify(msg, 'error');
+        throw new Error(msg);
+      }
+      if (cleanDescription.length < 5) {
+        const msg = 'Product description must be at least 5 characters.';
+        notify(msg, 'error');
+        throw new Error(msg);
+      }
+      const origPrice = Number(input.originalPrice);
+      const discPrice = Number(input.discountedPrice);
+      if (!Number.isFinite(origPrice) || origPrice <= 0) {
+        const msg = 'Selling price must be greater than 0.';
+        notify(msg, 'error');
+        throw new Error(msg);
+      }
+      if (!Number.isFinite(discPrice) || discPrice < 0 || discPrice > origPrice) {
+        const msg = 'Discount price must be between 0 and the regular selling price.';
+        notify(msg, 'error');
+        throw new Error(msg);
+      }
+
+      const isEditMode = Boolean(input.id && /^[a-zA-Z0-9_-]+$/.test(input.id));
+      const lockKey = isEditMode ? `edit:${input.id}` : `create:${cleanName.toLowerCase()}`;
+      if (savingProductLockRef.current.has(lockKey)) {
+        return;
+      }
+      savingProductLockRef.current.add(lockKey);
+
       try {
-        const existingSnap = await getDoc(doc(db, 'products', productId));
-        const modelNumber = (input.modelNumber || '').trim().slice(0, 80);
+        // Duplicate product check on creation
+        if (!isEditMode) {
+          const duplicate = allProductsForAdmin.find((p) => {
+            const sameName = p.name.trim().toLowerCase() === cleanName.toLowerCase();
+            const sameModel =
+              modelNumber !== '' &&
+              (p.modelNumber || '').trim().toLowerCase() === modelNumber.toLowerCase() &&
+              p.brand.trim().toLowerCase() === cleanBrand.toLowerCase();
+            return sameName || sameModel;
+          });
+          if (duplicate) {
+            const msg = `A product matching "${duplicate.name}" already exists. Edit the existing product instead of creating a duplicate.`;
+            notify(msg, 'error');
+            throw new Error(msg);
+          }
+        }
+
+        // Materialize seed catalog cleanly first if editing a seed product before initial publish
+        if (isUsingSeedProducts && isEditMode && input.id) {
+          const isSeedItem = DEFAULT_PRODUCTS.some((d) => d.id === input.id);
+          if (isSeedItem) {
+            await ensureSeedCatalogMaterialized();
+          }
+        }
+
+        const productId = isEditMode
+          ? (input.id as string)
+          : `${slugifyId(cleanName)}-${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 5)}`;
+        const productRef = doc(db, 'products', productId);
+        const path = `products/${productId}`;
+
         const nameUr = (input.nameUr || '').trim().slice(0, 180);
         const nameAr = (input.nameAr || '').trim().slice(0, 180);
         const descriptionUr = (input.descriptionUr || '').trim().slice(0, 3000);
         const descriptionAr = (input.descriptionAr || '').trim().slice(0, 3000);
         const purchasePrice =
-          input.purchasePrice !== undefined && !Number.isNaN(Number(input.purchasePrice))
+          input.purchasePrice !== undefined &&
+          input.purchasePrice !== null &&
+          Number.isFinite(Number(input.purchasePrice))
             ? Math.max(0, Number(input.purchasePrice))
             : undefined;
         const ramOptions = Array.isArray(input.ramOptions)
           ? input.ramOptions.map((r) => r.trim().slice(0, 40)).filter(Boolean).slice(0, 10)
           : undefined;
+        const images = (Array.isArray(input.images) ? input.images : [])
+          .map((u) => u.trim().slice(0, 1000))
+          .filter(Boolean)
+          .slice(0, 8);
+        if (images.length === 0) {
+          const msg = 'Add at least one product image before saving.';
+          notify(msg, 'error');
+          throw new Error(msg);
+        }
 
-        const payload = {
-          name: input.name.trim().slice(0, 160),
-          ...(nameUr ? { nameUr } : {}),
-          ...(nameAr ? { nameAr } : {}),
-          ...(modelNumber ? { modelNumber } : {}),
-          brand: input.brand.trim().slice(0, 60),
-          category: input.category.trim().slice(0, 60),
-          description: input.description.trim().slice(0, 3000),
-          ...(descriptionUr ? { descriptionUr } : {}),
-          ...(descriptionAr ? { descriptionAr } : {}),
-          currencyCode: input.currencyCode || 'PKR',
-          ...(purchasePrice !== undefined ? { purchasePrice } : {}),
-          originalPrice: Number(input.originalPrice),
-          discountedPrice: Math.min(Number(input.originalPrice), Number(input.discountedPrice)),
-          stock: Math.max(0, Math.floor(Number(input.stock))),
-          images: input.images.slice(0, 8),
-          specifications: input.specifications,
-          colors: input.colors.slice(0, 12),
-          ...(ramOptions ? { ramOptions } : {}),
-          storageOptions: input.storageOptions.slice(0, 10),
-          rating: Number(input.rating) || 4.8,
-          reviewCount: Number(input.reviewCount) || 0,
-          featured: Boolean(input.featured),
-          bestSeller: Boolean(input.bestSeller),
-          newArrival: Boolean(input.newArrival),
-          trending: Boolean(input.trending),
-          specialOffer: Boolean(input.specialOffer),
-          isActive: Boolean(input.isActive),
-          createdAt: existingSnap.exists() ? existingSnap.data().createdAt : serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        };
-        await setDoc(doc(db, 'products', productId), payload);
+        const actorLabel =
+          formatSafeEmail(resolvedUserEmail || user.email, 'Ghani Owner (Protected)') || 'Admin';
+
+        const result = await runTransaction(db, async (tx) => {
+          const existingSnap = await tx.get(productRef);
+          const exists = existingSnap.exists();
+          const existingData = exists ? (existingSnap.data() as Partial<Product>) : null;
+          const liveStock = exists ? Math.max(0, Math.floor(Number(existingData?.stock ?? 0))) : 0;
+
+          const hasValidStockInput =
+            input.stock !== undefined &&
+            input.stock !== null &&
+            Number.isFinite(Number(input.stock)) &&
+            Number(input.stock) >= 0;
+
+          let nextStock: number;
+          if (exists) {
+            // Preserve live Firestore stock unless an explicit valid stock change was requested
+            if (options?.preserveExistingStock || !hasValidStockInput) {
+              nextStock = liveStock;
+            } else {
+              nextStock = Math.max(0, Math.floor(Number(input.stock)));
+            }
+          } else {
+            if (!hasValidStockInput) {
+              throw new Error('Enter a valid starting stock quantity (0 or greater).');
+            }
+            nextStock = Math.max(0, Math.floor(Number(input.stock)));
+          }
+
+          const payload = {
+            name: cleanName,
+            ...(nameUr ? { nameUr } : {}),
+            ...(nameAr ? { nameAr } : {}),
+            ...(modelNumber ? { modelNumber } : {}),
+            brand: cleanBrand || 'Ghani',
+            category: cleanCategory || 'Apple iPhone',
+            description: cleanDescription,
+            ...(descriptionUr ? { descriptionUr } : {}),
+            ...(descriptionAr ? { descriptionAr } : {}),
+            currencyCode: input.currencyCode || 'PKR',
+            ...(purchasePrice !== undefined ? { purchasePrice } : {}),
+            originalPrice: origPrice,
+            discountedPrice: discPrice,
+            stock: nextStock,
+            images,
+            specifications: input.specifications || {},
+            colors: (input.colors || []).map((c) => c.trim().slice(0, 60)).filter(Boolean).slice(0, 12),
+            ...(ramOptions ? { ramOptions } : {}),
+            storageOptions: (input.storageOptions || [])
+              .map((s) => s.trim().slice(0, 40))
+              .filter(Boolean)
+              .slice(0, 10),
+            rating: Number.isFinite(Number(input.rating))
+              ? Number(input.rating)
+              : existingData?.rating ?? 4.8,
+            reviewCount: Number.isFinite(Number(input.reviewCount))
+              ? Number(input.reviewCount)
+              : existingData?.reviewCount ?? 0,
+            featured: Boolean(input.featured),
+            bestSeller: Boolean(input.bestSeller),
+            newArrival: Boolean(input.newArrival),
+            trending: Boolean(input.trending),
+            specialOffer: Boolean(input.specialOffer),
+            isActive: Boolean(input.isActive),
+            createdAt: exists && existingData?.createdAt ? existingData.createdAt : serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+
+          tx.set(productRef, payload);
+
+          if (!exists && nextStock > 0) {
+            const moveId = `sm-init-${productId}-${Date.now().toString(36)}`;
+            tx.set(doc(db, 'stockMovements', moveId), {
+              productId,
+              productName: cleanName,
+              movementType: 'initial_stock' as StockMovementType,
+              previousStock: 0,
+              delta: nextStock,
+              newStock: nextStock,
+              reason: 'Initial stock on product creation',
+              actorUid: user.uid,
+              actorLabel: actorLabel.slice(0, 150),
+              createdAt: serverTimestamp(),
+            });
+          } else if (exists && nextStock !== liveStock) {
+            const moveId = `sm-edit-${productId}-${Date.now().toString(36)}`;
+            tx.set(doc(db, 'stockMovements', moveId), {
+              productId,
+              productName: cleanName,
+              movementType: 'manual_edit' as StockMovementType,
+              previousStock: liveStock,
+              delta: nextStock - liveStock,
+              newStock: nextStock,
+              reason: (options?.stockReason || 'Updated stock in Product Editor').slice(0, 300),
+              actorUid: user.uid,
+              actorLabel: actorLabel.slice(0, 150),
+              createdAt: serverTimestamp(),
+            });
+          }
+
+          return { exists, nextStock, liveStock, discPrice };
+        });
+
+        markCatalogInitialized();
         void logActivity(
-          existingSnap.exists() ? 'Updated Product' : 'Created Product',
-          `${payload.name} (${formatPrice(payload.discountedPrice)}, stock: ${payload.stock})`
+          result.exists ? 'Updated Product' : 'Created Product',
+          `${cleanName} (${formatPrice(result.discPrice)}, stock: ${result.nextStock})`
         );
-        notify(existingSnap.exists() ? 'Product updated.' : 'Product created.', 'success');
+        notify(
+          result.exists
+            ? `Product "${cleanName}" updated (stock preserved: ${result.nextStock}).`
+            : `Product "${cleanName}" created and published.`,
+          'success'
+        );
       } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, path);
+        const msg =
+          error instanceof Error ? error.message : 'Unable to save product. Please try again.';
+        if (!msg.startsWith('{"error":')) {
+          notify(msg, 'error');
+        }
+        handleFirestoreError(error, OperationType.WRITE, `products/${input.id || 'new'}`);
+      } finally {
+        savingProductLockRef.current.delete(lockKey);
       }
     },
-    [canAccessModule, logActivity, formatPrice, notify]
+    [
+      canAccessModule,
+      user,
+      resolvedUserEmail,
+      firestoreStatus,
+      allProductsForAdmin,
+      isUsingSeedProducts,
+      ensureSeedCatalogMaterialized,
+      markCatalogInitialized,
+      logActivity,
+      formatPrice,
+      notify,
+    ]
+  );
+
+  const updateProductPartial = useCallback(
+    async (
+      productId: string,
+      updates: Partial<
+        Pick<
+          Product,
+          | 'featured'
+          | 'bestSeller'
+          | 'newArrival'
+          | 'trending'
+          | 'specialOffer'
+          | 'isActive'
+          | 'discountedPrice'
+        >
+      >,
+      actionLabel = 'Updated Product'
+    ) => {
+      if (!canAccessModule('products') || !user) return;
+      if (stockMutationLockRef.current.has(`partial:${productId}`)) return;
+      stockMutationLockRef.current.add(`partial:${productId}`);
+      const path = `products/${productId}`;
+      try {
+        if (isUsingSeedProducts && DEFAULT_PRODUCTS.some((d) => d.id === productId)) {
+          await ensureSeedCatalogMaterialized();
+        }
+        const safeUpdates: Record<string, unknown> = {
+          updatedAt: serverTimestamp(),
+        };
+        if (updates.featured !== undefined) safeUpdates.featured = Boolean(updates.featured);
+        if (updates.bestSeller !== undefined) safeUpdates.bestSeller = Boolean(updates.bestSeller);
+        if (updates.newArrival !== undefined) safeUpdates.newArrival = Boolean(updates.newArrival);
+        if (updates.trending !== undefined) safeUpdates.trending = Boolean(updates.trending);
+        if (updates.specialOffer !== undefined) safeUpdates.specialOffer = Boolean(updates.specialOffer);
+        if (updates.isActive !== undefined) safeUpdates.isActive = Boolean(updates.isActive);
+        if (
+          updates.discountedPrice !== undefined &&
+          Number.isFinite(Number(updates.discountedPrice)) &&
+          Number(updates.discountedPrice) >= 0
+        ) {
+          safeUpdates.discountedPrice = Number(updates.discountedPrice);
+        }
+        await updateDoc(doc(db, 'products', productId), safeUpdates);
+        markCatalogInitialized();
+        void logActivity(actionLabel, `Product ${productId} flags/offer updated (stock untouched)`);
+        notify('Product updated (stock preserved).', 'success');
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to update product.';
+        notify(msg, 'error');
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      } finally {
+        stockMutationLockRef.current.delete(`partial:${productId}`);
+      }
+    },
+    [
+      canAccessModule,
+      user,
+      isUsingSeedProducts,
+      ensureSeedCatalogMaterialized,
+      markCatalogInitialized,
+      logActivity,
+      notify,
+    ]
+  );
+
+  const adjustProductStock = useCallback(
+    async (
+      productId: string,
+      params: { mode: 'set' | 'delta'; value: number; reason?: string }
+    ): Promise<number> => {
+      if (!canAccessModule('products') || !user) {
+        throw new Error('Permission denied.');
+      }
+      if (!Number.isFinite(Number(params.value))) {
+        const msg = 'Enter a valid numeric stock quantity.';
+        notify(msg, 'error');
+        throw new Error(msg);
+      }
+      if (stockMutationLockRef.current.has(`stock:${productId}`)) {
+        return 0;
+      }
+      stockMutationLockRef.current.add(`stock:${productId}`);
+      const path = `products/${productId}`;
+      try {
+        if (isUsingSeedProducts && DEFAULT_PRODUCTS.some((d) => d.id === productId)) {
+          await ensureSeedCatalogMaterialized();
+        }
+        const actorLabel =
+          formatSafeEmail(resolvedUserEmail || user.email, 'Ghani Owner (Protected)') || 'Admin';
+
+        const outcome = await runTransaction(db, async (tx) => {
+          const pRef = doc(db, 'products', productId);
+          const pSnap = await tx.get(pRef);
+          if (!pSnap.exists()) {
+            throw new Error('Product no longer exists in database.');
+          }
+          const pData = pSnap.data() as Product;
+          const prevStock = Math.max(0, Math.floor(Number(pData.stock ?? 0)));
+          const nextStock =
+            params.mode === 'delta'
+              ? Math.max(0, prevStock + Math.trunc(Number(params.value)))
+              : Math.max(0, Math.floor(Number(params.value)));
+
+          if (nextStock === prevStock) {
+            return { changed: false, prevStock, nextStock, name: pData.name };
+          }
+
+          tx.update(pRef, {
+            stock: nextStock,
+            updatedAt: serverTimestamp(),
+          });
+
+          const moveId = `sm-adj-${productId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+          tx.set(doc(db, 'stockMovements', moveId), {
+            productId,
+            productName: (pData.name || productId).slice(0, 160),
+            movementType: 'manual_adjustment' as StockMovementType,
+            previousStock: prevStock,
+            delta: nextStock - prevStock,
+            newStock: nextStock,
+            reason: (params.reason || 'Manual inventory stock update').slice(0, 300),
+            actorUid: user.uid,
+            actorLabel: actorLabel.slice(0, 150),
+            createdAt: serverTimestamp(),
+          });
+
+          return { changed: true, prevStock, nextStock, name: pData.name };
+        });
+
+        if (outcome.changed) {
+          markCatalogInitialized();
+          void logActivity(
+            'Adjusted Inventory Stock',
+            `${outcome.name}: ${outcome.prevStock} -> ${outcome.nextStock}`
+          );
+          notify(
+            `Stock for "${outcome.name}" updated: ${outcome.prevStock} -> ${outcome.nextStock}.`,
+            'success'
+          );
+        }
+        return outcome.nextStock;
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Stock adjustment failed.';
+        notify(msg, 'error');
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      } finally {
+        stockMutationLockRef.current.delete(`stock:${productId}`);
+      }
+    },
+    [
+      canAccessModule,
+      user,
+      resolvedUserEmail,
+      isUsingSeedProducts,
+      ensureSeedCatalogMaterialized,
+      markCatalogInitialized,
+      logActivity,
+      notify,
+    ]
   );
 
   const deleteProduct = useCallback(
     async (productId: string) => {
-      if (!canAccessModule('products')) return;
+      if (!canAccessModule('products') || !user) return;
+      if (deletingProductLockRef.current.has(productId)) return;
+      deletingProductLockRef.current.add(productId);
       const path = `products/${productId}`;
       try {
-        await deleteDoc(doc(db, 'products', productId));
-        void logActivity('Deleted Product', `Removed product ${productId}`);
-        notify('Product removed from catalog.', 'info');
+        if (isUsingSeedProducts && DEFAULT_PRODUCTS.some((d) => d.id === productId)) {
+          const targetSeed = DEFAULT_PRODUCTS.find((d) => d.id === productId);
+          await ensureSeedCatalogMaterialized(productId);
+          const actorLabel =
+            formatSafeEmail(resolvedUserEmail || user.email, 'Ghani Owner (Protected)') || 'Admin';
+          if (targetSeed) {
+            await setDoc(
+              doc(
+                db,
+                'stockMovements',
+                `sm-del-${productId}-${Date.now().toString(36)}`
+              ),
+              {
+                productId,
+                productName: targetSeed.name.slice(0, 160),
+                movementType: 'product_deleted' as StockMovementType,
+                previousStock: Math.max(0, Math.floor(Number(targetSeed.stock ?? 0))),
+                delta: 0,
+                newStock: 0,
+                reason: 'Product deleted from catalog (other products untouched)',
+                actorUid: user.uid,
+                actorLabel: actorLabel.slice(0, 150),
+                createdAt: serverTimestamp(),
+              }
+            );
+          }
+          if (selectedProduct?.id === productId) setSelectedProduct(null);
+          void logActivity('Deleted Product', `Removed product ${productId}`);
+          notify('Selected product deleted. All other products and stock are untouched.', 'info');
+          return;
+        }
+
+        const actorLabel =
+          formatSafeEmail(resolvedUserEmail || user.email, 'Ghani Owner (Protected)') || 'Admin';
+
+        const deletedInfo = await runTransaction(db, async (tx) => {
+          const pRef = doc(db, 'products', productId);
+          const pSnap = await tx.get(pRef);
+          if (!pSnap.exists()) {
+            throw new Error('This product has already been deleted.');
+          }
+          const pData = pSnap.data() as Product;
+          const finalStock = Math.max(0, Math.floor(Number(pData.stock ?? 0)));
+          tx.delete(pRef);
+
+          const moveId = `sm-del-${productId}-${Date.now().toString(36)}`;
+          tx.set(doc(db, 'stockMovements', moveId), {
+            productId,
+            productName: (pData.name || productId).slice(0, 160),
+            movementType: 'product_deleted' as StockMovementType,
+            previousStock: finalStock,
+            delta: 0,
+            newStock: 0,
+            reason: 'Product deleted from catalog (other products untouched)',
+            actorUid: user.uid,
+            actorLabel: actorLabel.slice(0, 150),
+            createdAt: serverTimestamp(),
+          });
+
+          return { name: pData.name || productId, finalStock };
+        });
+
+        markCatalogInitialized();
+        if (selectedProduct?.id === productId) {
+          setSelectedProduct(null);
+        }
+        void logActivity(
+          'Deleted Product',
+          `Removed "${deletedInfo.name}" (${productId}, last stock: ${deletedInfo.finalStock})`
+        );
+        notify(`"${deletedInfo.name}" removed from catalog.`, 'info');
       } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to delete product.';
+        notify(msg, 'error');
         handleFirestoreError(error, OperationType.DELETE, path);
+      } finally {
+        deletingProductLockRef.current.delete(productId);
       }
     },
-    [canAccessModule, logActivity, notify]
+    [
+      canAccessModule,
+      user,
+      resolvedUserEmail,
+      isUsingSeedProducts,
+      ensureSeedCatalogMaterialized,
+      markCatalogInitialized,
+      selectedProduct?.id,
+      logActivity,
+      notify,
+    ]
   );
 
   const uploadProductImage = useCallback(
@@ -2637,39 +3378,161 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [canAccessModule, logActivity, notify]
   );
 
+  const applyOrderStatusTransitionTransaction = useCallback(
+    async (
+      orderId: string,
+      nextStatus: OrderStatus,
+      extraOrderFields?: Record<string, unknown>
+    ): Promise<Order> => {
+      if (!user) throw new Error('Authentication required.');
+      const actorLabel =
+        formatSafeEmail(resolvedUserEmail || user.email, 'Ghani Owner (Protected)') || 'Admin';
+      const activeStatuses: OrderStatus[] = ['Confirmed', 'Processing', 'Shipped', 'Delivered'];
+      const shouldDeduct = activeStatuses.includes(nextStatus);
+      const shouldRestore = nextStatus === 'Cancelled';
+
+      return await runTransaction(db, async (tx) => {
+        const orderRef = doc(db, 'orders', orderId);
+        const orderSnap = await tx.get(orderRef);
+        if (!orderSnap.exists()) {
+          throw new Error('Order record not found.');
+        }
+        const liveOrder = { id: orderSnap.id, ...(orderSnap.data() as Omit<Order, 'id'>) };
+        const qtyByProduct = new Map<string, { name: string; qty: number }>();
+        for (const item of liveOrder.items || []) {
+          const prev = qtyByProduct.get(item.productId);
+          qtyByProduct.set(item.productId, {
+            name: item.name,
+            qty: (prev?.qty || 0) + Math.max(1, Math.floor(Number(item.quantity) || 1)),
+          });
+        }
+
+        const itemPlans: Array<{
+          pid: string;
+          name: string;
+          qty: number;
+          pRef: ReturnType<typeof doc>;
+          pSnap: Awaited<ReturnType<typeof tx.get>>;
+          deductRef: ReturnType<typeof doc>;
+          deductSnap: Awaited<ReturnType<typeof tx.get>>;
+          restoreRef: ReturnType<typeof doc>;
+          restoreSnap: Awaited<ReturnType<typeof tx.get>>;
+        }> = [];
+
+        for (const [pid, info] of qtyByProduct.entries()) {
+          const pRef = doc(db, 'products', pid);
+          const pSnap = await tx.get(pRef);
+          const deductRef = doc(db, 'stockMovements', `sm-deduct-${orderId}-${pid}`);
+          const deductSnap = await tx.get(deductRef);
+          const restoreRef = doc(db, 'stockMovements', `sm-restore-${orderId}-${pid}`);
+          const restoreSnap = await tx.get(restoreRef);
+          itemPlans.push({
+            pid,
+            name: info.name,
+            qty: info.qty,
+            pRef,
+            pSnap,
+            deductRef,
+            deductSnap,
+            restoreRef,
+            restoreSnap,
+          });
+        }
+
+        let stockDeductedFlag = Boolean(liveOrder.stockDeducted);
+        let stockRestoredFlag = Boolean(liveOrder.stockRestored);
+
+        if (shouldDeduct && stockDeductedFlag && stockRestoredFlag) {
+          throw new Error(
+            'This cancelled order already restored inventory stock. Create a new order to deduct stock again.'
+          );
+        }
+
+        if (shouldDeduct && !stockDeductedFlag) {
+          for (const entry of itemPlans) {
+            if (!entry.deductSnap.exists() && entry.pSnap.exists()) {
+              const liveStock = Math.max(0, Math.floor(Number((entry.pSnap.data() as Product).stock ?? 0)));
+              const nextStock = Math.max(0, liveStock - entry.qty);
+              tx.update(entry.pRef, {
+                stock: nextStock,
+                updatedAt: serverTimestamp(),
+              });
+              tx.set(entry.deductRef, {
+                productId: entry.pid,
+                productName: entry.name.slice(0, 160),
+                movementType: 'order_deduction' as StockMovementType,
+                previousStock: liveStock,
+                delta: nextStock - liveStock,
+                newStock: nextStock,
+                reason: `Order ${liveOrder.orderNumber} -> ${nextStatus}`,
+                referenceId: orderId,
+                actorUid: user.uid,
+                actorLabel: actorLabel.slice(0, 150),
+                createdAt: serverTimestamp(),
+              });
+            }
+          }
+          stockDeductedFlag = true;
+          stockRestoredFlag = false;
+        } else if (shouldRestore && stockDeductedFlag && !stockRestoredFlag) {
+          for (const entry of itemPlans) {
+            if (entry.deductSnap.exists() && !entry.restoreSnap.exists() && entry.pSnap.exists()) {
+              const liveStock = Math.max(0, Math.floor(Number((entry.pSnap.data() as Product).stock ?? 0)));
+              const deductedQty =
+                Math.abs(Number((entry.deductSnap.data() as StockMovement).delta ?? entry.qty)) ||
+                entry.qty;
+              const nextStock = liveStock + deductedQty;
+              tx.update(entry.pRef, {
+                stock: nextStock,
+                updatedAt: serverTimestamp(),
+              });
+              tx.set(entry.restoreRef, {
+                productId: entry.pid,
+                productName: entry.name.slice(0, 160),
+                movementType: 'order_restoration' as StockMovementType,
+                previousStock: liveStock,
+                delta: deductedQty,
+                newStock: nextStock,
+                reason: `Order ${liveOrder.orderNumber} cancelled`,
+                referenceId: orderId,
+                actorUid: user.uid,
+                actorLabel: actorLabel.slice(0, 150),
+                createdAt: serverTimestamp(),
+              });
+            }
+          }
+          stockRestoredFlag = true;
+        }
+
+        tx.update(orderRef, {
+          ...(extraOrderFields || {}),
+          status: nextStatus,
+          stockDeducted: stockDeductedFlag,
+          stockRestored: stockRestoredFlag,
+          updatedAt: serverTimestamp(),
+        });
+
+        return liveOrder;
+      });
+    },
+    [user, resolvedUserEmail]
+  );
+
   const updateOrderStatus = useCallback(
     async (orderId: string, status: OrderStatus) => {
       if (!canAccessModule('orders')) return;
       const path = `orders/${orderId}`;
       try {
-        const orderObj = orders.find((o) => o.id === orderId);
-        await updateDoc(doc(db, 'orders', orderId), {
-          status,
-          updatedAt: serverTimestamp(),
-        });
-
-        // Automatically decrement stock in Firestore when moving from New Order -> Confirmed
-        if (orderObj && orderObj.status === 'New Order' && status === 'Confirmed') {
-          for (const item of orderObj.items) {
-            const pRef = doc(db, 'products', item.productId);
-            const pSnap = await getDoc(pRef);
-            if (pSnap.exists()) {
-              const currentStock = Number(pSnap.data().stock ?? 0);
-              const nextStock = Math.max(0, currentStock - item.quantity);
-              await updateDoc(pRef, {
-                stock: nextStock,
-                updatedAt: serverTimestamp(),
-              });
-            }
-          }
-        }
-        void logActivity('Order Status Updated', `${orderObj?.orderNumber || orderId} -> ${status}`);
+        const updatedOrder = await applyOrderStatusTransitionTransaction(orderId, status);
+        void logActivity('Order Status Updated', `${updatedOrder.orderNumber || orderId} -> ${status}`);
         notify(`Order updated to "${status}".`, 'success');
       } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to update order status.';
+        notify(msg, 'error');
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
     },
-    [canAccessModule, orders, logActivity, notify]
+    [canAccessModule, applyOrderStatusTransitionTransaction, logActivity, notify]
   );
 
   const editOrderDetails = useCallback(
@@ -2697,7 +3560,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       const path = `orders/${orderId}`;
       try {
-        await updateDoc(doc(db, 'orders', orderId), {
+        await applyOrderStatusTransitionTransaction(orderId, updates.status, {
           customerName: updates.customerName.trim().slice(0, 120),
           customerPhone: updates.customerPhone.trim().slice(0, 30),
           customerEmail: updates.customerEmail.trim().slice(0, 150),
@@ -2708,16 +3571,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           deliveryCharge: nextDelivery,
           discountAmount: nextDiscount,
           totalAmount: nextTotal,
-          status: updates.status,
-          updatedAt: serverTimestamp(),
         });
         void logActivity('Edited Order', `Modified details for ${existing.orderNumber} (${updates.status})`);
         notify(`Order ${existing.orderNumber} updated.`, 'success');
       } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to save order changes.';
+        notify(msg, 'error');
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
     },
-    [canAccessModule, orders, logActivity, notify]
+    [canAccessModule, orders, applyOrderStatusTransitionTransaction, logActivity, notify]
   );
 
   const deleteOrder = useCallback(
@@ -3269,6 +4132,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     adminInvites,
     adminUids,
     activityLogs,
+    stockMovements,
     settings,
     isUsingSeedProducts,
     legacyNonPkrProducts,
@@ -3337,6 +4201,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     seedOfficialCatalog,
     migrateProductPricesToPkr,
     saveProduct,
+    updateProductPartial,
+    adjustProductStock,
     deleteProduct,
     uploadProductImage,
     saveCategory,

@@ -619,12 +619,18 @@ export function AdminDashboard() {
                 type="button"
                 disabled={confirmBusy}
                 onClick={async () => {
+                  if (confirmBusy) return;
                   setConfirmBusy(true);
-                  await confirmState.onConfirm();
-                  setConfirmBusy(false);
-                  setConfirmState(null);
+                  try {
+                    await confirmState.onConfirm();
+                    setConfirmState(null);
+                  } catch {
+                    // StoreContext displays the error notification
+                  } finally {
+                    setConfirmBusy(false);
+                  }
                 }}
-                className="px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-60 cursor-pointer"
               >
                 {confirmBusy ? 'Processing...' : 'Confirm'}
               </button>

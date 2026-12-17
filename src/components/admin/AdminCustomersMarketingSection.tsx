@@ -32,7 +32,7 @@ export function AdminCustomersMarketingSection({
     allProductsForAdmin,
     allCampaignsForAdmin,
     allCategoriesForAdmin,
-    saveProduct,
+    updateProductPartial,
     updateCustomerByAdmin,
     saveCoupon,
     deleteCoupon,
@@ -77,6 +77,7 @@ export function AdminCustomersMarketingSection({
   // Quick Offer Product Price Drafts
   const [offerSearch, setOfferSearch] = useState('');
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
+  const [busyOfferId, setBusyOfferId] = useState<string | null>(null);
 
   const filteredCustomers = useMemo(() => {
     const q = custSearch.trim().toLowerCase();
@@ -106,19 +107,49 @@ export function AdminCustomersMarketingSection({
   };
 
   const applyOfferPrice = async (prod: Product) => {
+    if (busyOfferId === prod.id) return;
     const draft = priceDrafts[prod.id];
     const nextPrice = draft !== undefined ? Number(draft) : prod.discountedPrice;
-    if (Number.isNaN(nextPrice) || nextPrice < 0) return;
-    await saveProduct({
-      ...prod,
-      discountedPrice: nextPrice,
-      specialOffer: nextPrice < prod.originalPrice ? true : prod.specialOffer,
-    });
-    setPriceDrafts((prev) => {
-      const copy = { ...prev };
-      delete copy[prod.id];
-      return copy;
-    });
+    if (!Number.isFinite(nextPrice) || nextPrice < 0 || nextPrice > prod.originalPrice) {
+      notify('Offer price must be between 0 and the regular selling price.', 'error');
+      return;
+    }
+    setBusyOfferId(prod.id);
+    try {
+      await updateProductPartial(
+        prod.id,
+        {
+          discountedPrice: nextPrice,
+          specialOffer: nextPrice < prod.originalPrice ? true : prod.specialOffer,
+        },
+        'Updated Product Offer Price'
+      );
+      setPriceDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[prod.id];
+        return copy;
+      });
+    } catch {
+      // Notification handled by StoreContext
+    } finally {
+      setBusyOfferId(null);
+    }
+  };
+
+  const toggleProductOfferFlag = async (prod: Product) => {
+    if (busyOfferId === prod.id) return;
+    setBusyOfferId(prod.id);
+    try {
+      await updateProductPartial(
+        prod.id,
+        { specialOffer: !prod.specialOffer },
+        'Toggled Special Offer Badge'
+      );
+    } catch {
+      // Notification handled by StoreContext
+    } finally {
+      setBusyOfferId(null);
+    }
   };
 
   // ==================== 12. OFFERS & DISCOUNTS ====================
@@ -379,10 +410,11 @@ export function AdminCustomersMarketingSection({
                           {dirty && (
                             <button
                               type="button"
+                              disabled={busyOfferId === prod.id}
                               onClick={() => void applyOfferPrice(prod)}
-                              className="px-2.5 py-1.5 rounded bg-[#09090B] text-white text-[11px] font-semibold cursor-pointer"
+                              className="px-2.5 py-1.5 rounded bg-[#09090B] text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
                             >
-                              Apply
+                              {busyOfferId === prod.id ? '...' : 'Apply'}
                             </button>
                           )}
                         </div>
@@ -390,10 +422,9 @@ export function AdminCustomersMarketingSection({
                       <td className="py-3 px-4">
                         <button
                           type="button"
-                          onClick={() =>
-                            void saveProduct({ ...prod, specialOffer: !prod.specialOffer })
-                          }
-                          className={`px-3 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${
+                          disabled={busyOfferId === prod.id}
+                          onClick={() => void toggleProductOfferFlag(prod)}
+                          className={`px-3 py-1 rounded-lg border text-xs font-semibold disabled:opacity-50 cursor-pointer ${
                             prod.specialOffer
                               ? 'bg-[#DC2626]/10 border-[#DC2626] text-[#DC2626]'
                               : 'bg-white border-[#E4E4E7] text-[#71717A]'

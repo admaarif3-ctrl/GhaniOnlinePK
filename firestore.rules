@@ -245,7 +245,7 @@ service cloud.firestore {
         'paymentStatus', 'refundStatus', 'transactionRef', 'gatewayProvider',
         'paymentBrand', 'cardLast4', 'refundedAmount', 'items',
         'subtotal', 'discountAmount', 'couponCode', 'deliveryCharge', 'totalAmount',
-        'status', 'createdAt', 'updatedAt'
+        'status', 'stockDeducted', 'stockRestored', 'createdAt', 'updatedAt'
       ]) &&
       data.orderNumber is string && data.orderNumber.size() >= 5 && data.orderNumber.size() <= 40 &&
       data.orderNumber.matches('^[A-Z0-9\\-]+$') &&
@@ -274,6 +274,8 @@ service cloud.firestore {
       data.deliveryCharge is number && data.deliveryCharge >= 0 && data.deliveryCharge <= 500000 &&
       data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000 &&
       data.status in ['New Order', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'] &&
+      (!('stockDeducted' in data) || data.stockDeducted is bool) &&
+      (!('stockRestored' in data) || data.stockRestored is bool) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -307,6 +309,28 @@ service cloud.firestore {
       (!('refundRef' in data) || (data.refundRef is string && data.refundRef.size() <= 120)) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
+    }
+
+    function isValidStockMovement(data) {
+      return data.keys().hasAll([
+        'productId', 'productName', 'movementType', 'previousStock', 'delta',
+        'newStock', 'reason', 'actorUid', 'actorLabel', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'productId', 'productName', 'movementType', 'previousStock', 'delta',
+        'newStock', 'reason', 'referenceId', 'actorUid', 'actorLabel', 'createdAt'
+      ]) &&
+      isValidId(data.productId) &&
+      data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 160 &&
+      data.movementType in ['initial_stock', 'manual_adjustment', 'manual_edit', 'order_deduction', 'order_restoration', 'product_deleted'] &&
+      data.previousStock is number && data.previousStock >= 0 && data.previousStock <= 1000000 &&
+      data.delta is number && data.delta >= -1000000 && data.delta <= 1000000 &&
+      data.newStock is number && data.newStock >= 0 && data.newStock <= 1000000 &&
+      data.reason is string && data.reason.size() <= 300 &&
+      (!('referenceId' in data) || isValidId(data.referenceId)) &&
+      isValidId(data.actorUid) &&
+      data.actorLabel is string && data.actorLabel.size() <= 150 &&
+      data.createdAt is timestamp;
     }
 
     function isValidCoupon(data) {
@@ -457,8 +481,20 @@ service cloud.firestore {
       allow list: if resource.data.isActive == true || isAnyAdmin();
       allow create: if canManageProducts() && isValidId(productId) && isValidProduct(incoming()) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if canManageProducts() && isValidId(productId) && isValidProduct(incoming()) &&
-        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId) && isValidProduct(incoming()) && (
+        ((canManageProducts() || canManageOrders()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (canManageProducts() || incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt']))
+        ) ||
+        (isSignedIn() && isNotBlockedCustomer() &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt']) &&
+          incoming().stock >= 0 &&
+          incoming().stock < existing().stock
+        )
+      );
       allow delete: if canManageProducts() && isValidId(productId);
     }
 
@@ -665,6 +701,25 @@ service cloud.firestore {
         incoming().actorUid == request.auth.uid && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isSuperAdmin() && isValidId(logId);
+    }
+
+    // Immutable Stock Movements Ledger
+    match /stockMovements/{movementId} {
+      allow get: if isAnyAdmin() && isValidId(movementId);
+      allow list: if isAnyAdmin();
+      allow create: if isSignedIn() && isValidId(movementId) && isValidStockMovement(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time && (
+          canManageProducts() ||
+          canManageOrders() ||
+          (isNotBlockedCustomer() &&
+            incoming().movementType == 'order_deduction' &&
+            'referenceId' in incoming() &&
+            existsAfter(/databases/$(database)/documents/orders/$(incoming().referenceId))
+          )
+        );
+      allow update: if false;
+      allow delete: if isSuperAdmin() && isValidId(movementId);
     }
 
     // Storefront Settings Collection (Super Admin exclusive write)

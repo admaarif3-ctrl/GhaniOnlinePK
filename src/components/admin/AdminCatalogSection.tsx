@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
   Edit3,
   Eye,
   EyeOff,
+  History,
   ImagePlus,
   Minus,
   Package,
@@ -17,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useStore, type AdminModuleKey } from '../../context/StoreContext';
 import { STUDIO_GALLERY_IMAGES } from '../../data/seedCatalog';
-import type { Brand, Category, Product } from '../../types';
+import type { Brand, Category, Product, StockMovementType } from '../../types';
 import { ProductImage } from '../ProductVisual';
 
 interface AdminCatalogSectionProps {
@@ -63,7 +64,10 @@ export function AdminCatalogSection({
     allCategoriesForAdmin,
     allBrandsForAdmin,
     firestoreReviewsList,
+    stockMovements,
     saveProduct,
+    updateProductPartial,
+    adjustProductStock,
     deleteProduct,
     uploadProductImage,
     saveCategory,
@@ -83,6 +87,11 @@ export function AdminCatalogSection({
   const [invFilter, setInvFilter] = useState<'all' | 'low' | 'out' | 'published' | 'hidden'>('all');
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
   const [updatingStockId, setUpdatingStockId] = useState<string | null>(null);
+  const [updatingProductId, setUpdatingProductId] = useState<string | null>(null);
+  const [movementProductFilter, setMovementProductFilter] = useState<string>('All');
+  const savingFormRef = useRef(false);
+  const stockLockRef = useRef<Set<string>>(new Set());
+  const initialEditStockRef = useRef<number | null>(null);
 
   // Shared Product / Add Mobile Form State
   const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(null);
@@ -141,6 +150,7 @@ export function AdminCatalogSection({
   const [editingBrandId, setEditingBrandId] = useState<string | undefined>(undefined);
 
   const resetFormToBlank = () => {
+    initialEditStockRef.current = null;
     setEditingProduct(null);
     setPName('');
     setPNameUr('');
@@ -193,6 +203,7 @@ export function AdminCatalogSection({
   };
 
   const openEditProductModal = (prod: Product) => {
+    initialEditStockRef.current = Math.max(0, Math.floor(Number(prod.stock ?? 0)));
     setEditingProduct(prod);
     setPName(prod.name);
     setPNameUr(prod.nameUr || '');
@@ -210,7 +221,7 @@ export function AdminCatalogSection({
     setPPurchasePrice(prod.purchasePrice !== undefined ? String(prod.purchasePrice) : '');
     setPOriginalPrice(String(prod.originalPrice));
     setPDiscountedPrice(String(prod.discountedPrice));
-    setPStock(String(prod.stock));
+    setPStock(String(initialEditStockRef.current));
     setPColors(prod.colors.join(', '));
     setPRam((prod.ramOptions || []).join(', '));
     setPStorage(prod.storageOptions.join(', '));
@@ -262,7 +273,63 @@ export function AdminCatalogSection({
 
   const handleSaveProductSubmit = async (e: React.FormEvent, stayOnPage = false) => {
     e.preventDefault();
-    setSavingProduct(true);
+    if (savingFormRef.current) return;
+
+    const cleanName = pName.trim();
+    const cleanDescription = pDescription.trim();
+    const parsedOriginal = Number(pOriginalPrice);
+    const parsedDiscounted =
+      pDiscountedPrice.trim() === '' ? parsedOriginal : Number(pDiscountedPrice);
+    const parsedPurchase =
+      pPurchasePrice.trim() === '' ? undefined : Number(pPurchasePrice);
+
+    if (cleanName.length < 2) {
+      notify('Product name must be at least 2 characters.', 'error');
+      return;
+    }
+    if (cleanDescription.length < 5) {
+      notify('Product description must be at least 5 characters.', 'error');
+      return;
+    }
+    if (!Number.isFinite(parsedOriginal) || parsedOriginal <= 0) {
+      notify('Regular selling price must be greater than 0.', 'error');
+      return;
+    }
+    if (!Number.isFinite(parsedDiscounted) || parsedDiscounted < 0 || parsedDiscounted > parsedOriginal) {
+      notify('Discount price must be between 0 and the regular selling price.', 'error');
+      return;
+    }
+    if (parsedPurchase !== undefined && (!Number.isFinite(parsedPurchase) || parsedPurchase < 0)) {
+      notify('Purchase price must be 0 or greater.', 'error');
+      return;
+    }
+    if (pImages.length === 0) {
+      notify('Add at least one product image before saving.', 'error');
+      return;
+    }
+
+    const isEditingExisting = Boolean(editingProduct?.id);
+    const trimmedStock = pStock.trim();
+    const parsedStockNum = trimmedStock === '' ? NaN : Math.floor(Number(trimmedStock));
+
+    if (!isEditingExisting) {
+      if (trimmedStock === '' || !Number.isFinite(parsedStockNum) || parsedStockNum < 0) {
+        notify('Enter a valid starting stock quantity (0 or greater).', 'error');
+        return;
+      }
+    } else if (trimmedStock !== '' && (!Number.isFinite(parsedStockNum) || parsedStockNum < 0)) {
+      notify('Stock quantity must be 0 or greater.', 'error');
+      return;
+    }
+
+    // Preserve live Firestore stock whenever editing a product and stock wasn't explicitly changed
+    const stockExplicitlyChanged =
+      isEditingExisting &&
+      trimmedStock !== '' &&
+      Number.isFinite(parsedStockNum) &&
+      initialEditStockRef.current !== null &&
+      parsedStockNum !== initialEditStockRef.current;
+
     const cleanedSpecs: Record<string, string> = {};
     Object.entries(pSpecs).forEach(([k, v]) => {
       if (v.trim()) cleanedSpecs[k] = v.trim();
@@ -272,45 +339,83 @@ export function AdminCatalogSection({
       cleanedSpecs.ram = parsedRam.join(' / ');
     }
 
-    const parsedOriginal = Math.max(1, Number(pOriginalPrice) || 100);
-    const parsedDiscounted =
-      pDiscountedPrice.trim() === '' ? parsedOriginal : Math.max(0, Number(pDiscountedPrice) || 0);
-    const parsedPurchase = pPurchasePrice.trim() === '' ? undefined : Math.max(0, Number(pPurchasePrice) || 0);
+    savingFormRef.current = true;
+    setSavingProduct(true);
+    try {
+      await saveProduct(
+        {
+          id: editingProduct?.id,
+          name: cleanName,
+          nameUr: pNameUr.trim() || undefined,
+          nameAr: pNameAr.trim() || undefined,
+          modelNumber: pModelNumber.trim() || undefined,
+          brand: pBrand.trim() || 'Apple',
+          category: pCategory,
+          description: cleanDescription,
+          descriptionUr: pDescriptionUr.trim() || undefined,
+          descriptionAr: pDescriptionAr.trim() || undefined,
+          purchasePrice: parsedPurchase !== undefined ? Math.max(0, parsedPurchase) : undefined,
+          originalPrice: parsedOriginal,
+          discountedPrice: parsedDiscounted,
+          currencyCode: 'PKR',
+          ...(isEditingExisting
+            ? stockExplicitlyChanged
+              ? { stock: parsedStockNum }
+              : { stock: undefined }
+            : { stock: parsedStockNum }),
+          images: pImages,
+          specifications: cleanedSpecs,
+          colors: parseCsvList(pColors),
+          ramOptions: parsedRam,
+          storageOptions: parseCsvList(pStorage),
+          rating: editingProduct?.rating ?? 4.9,
+          reviewCount: editingProduct?.reviewCount ?? 1,
+          ...pFlags,
+        },
+        isEditingExisting
+          ? {
+              preserveExistingStock: !stockExplicitlyChanged,
+              stockReason: stockExplicitlyChanged
+                ? 'Updated stock inside Product Editor'
+                : undefined,
+            }
+          : undefined
+      );
 
-    await saveProduct({
-      id: editingProduct?.id,
-      name: pName.trim(),
-      nameUr: pNameUr.trim() || undefined,
-      nameAr: pNameAr.trim() || undefined,
-      modelNumber: pModelNumber.trim() || undefined,
-      brand: pBrand.trim() || 'Apple',
-      category: pCategory,
-      description: pDescription.trim(),
-      descriptionUr: pDescriptionUr.trim() || undefined,
-      descriptionAr: pDescriptionAr.trim() || undefined,
-      purchasePrice: parsedPurchase,
-      originalPrice: parsedOriginal,
-      discountedPrice: parsedDiscounted,
-      currencyCode: 'PKR',
-      stock: Math.max(0, Number(pStock) || 0),
-      images: pImages.length > 0 ? pImages : [STUDIO_GALLERY_IMAGES[0].url],
-      specifications: cleanedSpecs,
-      colors: parseCsvList(pColors),
-      ramOptions: parsedRam,
-      storageOptions: parseCsvList(pStorage),
-      rating: editingProduct?.rating ?? 4.9,
-      reviewCount: editingProduct?.reviewCount ?? 1,
-      ...pFlags,
-    });
-    setSavingProduct(false);
-
-    if (mode === 'add_mobile') {
-      resetFormToBlank();
-      if (!stayOnPage && onNavigateTab) {
-        onNavigateTab('products');
+      if (mode === 'add_mobile') {
+        resetFormToBlank();
+        if (!stayOnPage && onNavigateTab) {
+          onNavigateTab('products');
+        }
+      } else {
+        initialEditStockRef.current = null;
+        setEditingProduct(null);
       }
-    } else {
-      setEditingProduct(null);
+    } catch {
+      // Keep modal/form intact so the admin never loses edits on validation or Firestore error
+    } finally {
+      savingFormRef.current = false;
+      setSavingProduct(false);
+    }
+  };
+
+  const handleToggleProductField = async (
+    prod: Product,
+    field: 'featured' | 'bestSeller' | 'isActive',
+    actionLabel: string
+  ) => {
+    if (updatingProductId === prod.id) return;
+    setUpdatingProductId(prod.id);
+    try {
+      await updateProductPartial(
+        prod.id,
+        { [field]: !prod[field] },
+        actionLabel
+      );
+    } catch {
+      // Notification handled by StoreContext
+    } finally {
+      setUpdatingProductId(null);
     }
   };
 
@@ -434,15 +539,22 @@ export function AdminCatalogSection({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold mb-1">Available Quantity (Stock) *</label>
+            <label className="block text-xs font-semibold mb-1">
+              Available Quantity (Stock) {!editingProduct?.id ? '*' : ''}
+            </label>
             <input
               type="number"
-              required
+              required={!editingProduct?.id}
               min={0}
               value={pStock}
               onChange={(e) => setPStock(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
             />
+            {editingProduct?.id && (
+              <p className="text-[11px] text-[#71717A] mt-1">
+                Live stock: <span className="font-semibold text-[#09090B]">{editingProduct.stock ?? 0}</span>. Leave unchanged to preserve live stock while editing details.
+              </p>
+            )}
           </div>
 
           {/* Pricing Section (PKR) */}
@@ -845,14 +957,14 @@ export function AdminCatalogSection({
                 void handleSaveProductSubmit(e as unknown as React.FormEvent, true);
               }
             }}
-            className="px-5 py-2.5 rounded-lg border border-[#09090B] text-xs font-semibold text-[#09090B] hover:bg-[#F4F4F5] cursor-pointer"
+            className="px-5 py-2.5 rounded-lg border border-[#09090B] text-xs font-semibold text-[#09090B] hover:bg-[#F4F4F5] disabled:opacity-60 cursor-pointer"
           >
-            Save &amp; Add Another
+            {savingProduct ? 'Saving...' : 'Save & Add Another'}
           </button>
           <button
             type="submit"
             disabled={savingProduct}
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
+            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-[#27272A] disabled:opacity-60 cursor-pointer"
           >
             <Check className="w-4 h-4 text-[#EF4444]" />
             {savingProduct ? 'Publishing...' : 'Save & Publish Mobile'}
@@ -1167,20 +1279,85 @@ export function AdminCatalogSection({
 
   // ==================== 6. INVENTORY MANAGEMENT ====================
   if (mode === 'inventory') {
-    const commitStockUpdate = async (prod: Product, nextStock: number) => {
-      const clamped = Math.max(0, Math.floor(nextStock));
+    const commitStockUpdate = async (
+      prod: Product,
+      params: { mode: 'set' | 'delta'; value: number; reason: string }
+    ) => {
+      if (stockLockRef.current.has(prod.id)) return;
+      if (!Number.isFinite(params.value)) {
+        notify('Enter a valid stock number.', 'error');
+        return;
+      }
+      stockLockRef.current.add(prod.id);
       setUpdatingStockId(prod.id);
-      await saveProduct({ ...prod, stock: clamped });
-      setStockDrafts((prev) => {
-        const copy = { ...prev };
-        delete copy[prod.id];
-        return copy;
-      });
-      setUpdatingStockId(null);
+      try {
+        await adjustProductStock(prod.id, params);
+        setStockDrafts((prev) => {
+          const copy = { ...prev };
+          delete copy[prod.id];
+          return copy;
+        });
+      } catch {
+        // Notification handled by StoreContext
+      } finally {
+        stockLockRef.current.delete(prod.id);
+        setUpdatingStockId(null);
+      }
+    };
+
+    const filteredMovements = stockMovements.filter(
+      (m) => movementProductFilter === 'All' || m.productId === movementProductFilter
+    );
+
+    const movementBadge = (type: StockMovementType) => {
+      switch (type) {
+        case 'initial_stock':
+          return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        case 'manual_adjustment':
+        case 'manual_edit':
+          return 'bg-blue-50 text-blue-700 border-blue-200';
+        case 'order_deduction':
+          return 'bg-amber-50 text-amber-800 border-amber-200';
+        case 'order_restoration':
+          return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+        case 'product_deleted':
+          return 'bg-red-50 text-red-700 border-red-200';
+      }
+    };
+
+    const movementLabel = (type: StockMovementType) => {
+      switch (type) {
+        case 'initial_stock':
+          return 'Initial Stock';
+        case 'manual_adjustment':
+          return 'Inventory Adjustment';
+        case 'manual_edit':
+          return 'Product Edit';
+        case 'order_deduction':
+          return 'Order Deduction';
+        case 'order_restoration':
+          return 'Order Restored';
+        case 'product_deleted':
+          return 'Product Deleted';
+      }
+    };
+
+    const formatTimestamp = (ts: unknown) => {
+      if (!ts) return 'Just now';
+      if (typeof ts === 'object' && ts !== null) {
+        const maybe = ts as { toDate?: () => Date; seconds?: number };
+        if (typeof maybe.toDate === 'function') {
+          return maybe.toDate().toLocaleString();
+        }
+        if (typeof maybe.seconds === 'number') {
+          return new Date(maybe.seconds * 1000).toLocaleString();
+        }
+      }
+      return 'Just now';
     };
 
     return (
-      <div className="space-y-5">
+      <div className="space-y-6">
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
           <div className="bg-white border border-[#E4E4E7] rounded-2xl p-4">
             <p className="text-xs uppercase tracking-wider text-[#71717A]">Total Stock Units</p>
@@ -1250,7 +1427,7 @@ export function AdminCatalogSection({
                 <th className="py-3.5 px-4">Model / Brand</th>
                 <th className="py-3.5 px-4">Unit Price</th>
                 <th className="py-3.5 px-4">Stock Level</th>
-                <th className="py-3.5 px-4">Adjust Quantity</th>
+                <th className="py-3.5 px-4">Adjust Quantity (Atomic)</th>
                 <th className="py-3.5 px-4 text-right">Visibility</th>
               </tr>
             </thead>
@@ -1258,6 +1435,7 @@ export function AdminCatalogSection({
               {inventoryItems.map((prod) => {
                 const draftVal = stockDrafts[prod.id] ?? String(prod.stock);
                 const dirty = draftVal !== String(prod.stock);
+                const rowBusy = updatingStockId === prod.id;
                 return (
                   <tr key={prod.id} className="hover:bg-[#FAFAFA]">
                     <td className="py-3.5 px-4">
@@ -1290,15 +1468,22 @@ export function AdminCatalogSection({
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
-                          disabled={updatingStockId === prod.id || prod.stock <= 0}
-                          onClick={() => void commitStockUpdate(prod, prod.stock - 1)}
-                          className="p-1.5 rounded border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] cursor-pointer"
+                          disabled={rowBusy || prod.stock <= 0}
+                          onClick={() =>
+                            void commitStockUpdate(prod, {
+                              mode: 'delta',
+                              value: -1,
+                              reason: 'Quick -1 adjustment in Inventory',
+                            })
+                          }
+                          className="p-1.5 rounded border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] disabled:opacity-40 cursor-pointer"
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
                         <input
                           type="number"
                           min={0}
+                          disabled={rowBusy}
                           value={draftVal}
                           onChange={(e) =>
                             setStockDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
@@ -1307,22 +1492,37 @@ export function AdminCatalogSection({
                         />
                         <button
                           type="button"
-                          disabled={updatingStockId === prod.id}
-                          onClick={() => void commitStockUpdate(prod, prod.stock + 1)}
-                          className="p-1.5 rounded border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] cursor-pointer"
+                          disabled={rowBusy}
+                          onClick={() =>
+                            void commitStockUpdate(prod, {
+                              mode: 'delta',
+                              value: 1,
+                              reason: 'Quick +1 adjustment in Inventory',
+                            })
+                          }
+                          className="p-1.5 rounded border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] disabled:opacity-40 cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
                         {dirty && (
                           <button
                             type="button"
-                            disabled={updatingStockId === prod.id}
-                            onClick={() =>
-                              void commitStockUpdate(prod, Number(draftVal) || 0)
-                            }
-                            className="px-2.5 py-1 rounded bg-[#09090B] text-white text-[11px] font-semibold cursor-pointer"
+                            disabled={rowBusy}
+                            onClick={() => {
+                              const target = Number(draftVal);
+                              if (draftVal.trim() === '' || !Number.isFinite(target) || target < 0) {
+                                notify('Enter a valid stock quantity (0 or greater).', 'error');
+                                return;
+                              }
+                              void commitStockUpdate(prod, {
+                                mode: 'set',
+                                value: Math.floor(target),
+                                reason: 'Direct stock count update in Inventory',
+                              });
+                            }}
+                            className="px-2.5 py-1 rounded bg-[#09090B] text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
                           >
-                            Save
+                            {rowBusy ? '...' : 'Save'}
                           </button>
                         )}
                       </div>
@@ -1330,8 +1530,15 @@ export function AdminCatalogSection({
                     <td className="py-3.5 px-4 text-right">
                       <button
                         type="button"
-                        onClick={() => void saveProduct({ ...prod, isActive: !prod.isActive })}
-                        className={`inline-flex items-center gap-1 text-xs font-semibold cursor-pointer ${
+                        disabled={updatingProductId === prod.id}
+                        onClick={() =>
+                          void handleToggleProductField(
+                            prod,
+                            'isActive',
+                            prod.isActive ? 'Hid Product' : 'Published Product'
+                          )
+                        }
+                        className={`inline-flex items-center gap-1 text-xs font-semibold disabled:opacity-50 cursor-pointer ${
                           prod.isActive ? 'text-emerald-700' : 'text-[#71717A]'
                         }`}
                       >
@@ -1354,6 +1561,101 @@ export function AdminCatalogSection({
               No inventory items match the selected filter.
             </div>
           )}
+        </div>
+
+        {/* Atomic Stock Movement History Ledger */}
+        <div className="bg-white border border-[#E4E4E7] rounded-2xl overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-[#E4E4E7] flex flex-wrap items-center justify-between gap-3 bg-[#FAFAFA]">
+            <div className="flex items-center gap-2.5">
+              <History className="w-4 h-4 text-[#DC2626]" />
+              <div>
+                <h3 className="font-display text-base font-semibold text-[#09090B]">
+                  Stock Movement History ({filteredMovements.length})
+                </h3>
+                <p className="text-xs text-[#71717A]">
+                  Immutable ledger of every atomic stock adjustment, product edit, order deduction, restoration, and deletion.
+                </p>
+              </div>
+            </div>
+            <select
+              value={movementProductFilter}
+              onChange={(e) => setMovementProductFilter(e.target.value)}
+              className="px-3 py-2 rounded-lg border border-[#E4E4E7] bg-white text-xs font-medium cursor-pointer"
+            >
+              <option value="All">All Products</option>
+              {allProductsForAdmin.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#FAFAFA] border-b border-[#E4E4E7] text-[11px] uppercase text-[#71717A]">
+                <tr>
+                  <th className="py-3 px-4">Product</th>
+                  <th className="py-3 px-4">Event</th>
+                  <th className="py-3 px-4 text-right">Prev</th>
+                  <th className="py-3 px-4 text-right">Change</th>
+                  <th className="py-3 px-4 text-right">New Stock</th>
+                  <th className="py-3 px-4">Reason</th>
+                  <th className="py-3 px-4">Actor</th>
+                  <th className="py-3 px-4 text-right">Recorded</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F4F4F5]">
+                {filteredMovements.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-8 text-center text-[#71717A]">
+                      No stock movements recorded yet. Stock edits, order confirmations, and deletions will appear here automatically.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredMovements.slice(0, 60).map((mv) => (
+                    <tr key={mv.id} className="hover:bg-[#FAFAFA]">
+                      <td className="py-3 px-4 font-semibold text-[#09090B]">{mv.productName}</td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded border text-[11px] font-semibold ${movementBadge(
+                            mv.movementType
+                          )}`}
+                        >
+                          {movementLabel(mv.movementType)}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums text-[#52525B]">
+                        {mv.previousStock}
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums font-semibold">
+                        <span
+                          className={
+                            mv.delta > 0
+                              ? 'text-emerald-700'
+                              : mv.delta < 0
+                              ? 'text-red-600'
+                              : 'text-[#71717A]'
+                          }
+                        >
+                          {mv.delta > 0 ? `+${mv.delta}` : mv.delta}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums font-semibold text-[#09090B]">
+                        {mv.newStock}
+                      </td>
+                      <td className="py-3 px-4 text-[#52525B] max-w-xs truncate" title={mv.reason}>
+                        {mv.reason}
+                      </td>
+                      <td className="py-3 px-4 text-[#71717A]">{mv.actorLabel}</td>
+                      <td className="py-3 px-4 text-right text-[#71717A] whitespace-nowrap">
+                        {formatTimestamp(mv.createdAt)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     );
@@ -1468,8 +1770,15 @@ export function AdminCatalogSection({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => void saveProduct({ ...prod, featured: !prod.featured })}
-                      className={`px-2 py-1 rounded border text-[11px] font-medium cursor-pointer ${
+                      disabled={updatingProductId === prod.id}
+                      onClick={() =>
+                        void handleToggleProductField(
+                          prod,
+                          'featured',
+                          prod.featured ? 'Removed Featured Flag' : 'Marked Product Featured'
+                        )
+                      }
+                      className={`px-2 py-1 rounded border text-[11px] font-medium disabled:opacity-50 cursor-pointer ${
                         prod.featured
                           ? 'bg-[#09090B] text-white border-[#DC2626]'
                           : 'bg-white text-[#71717A] border-[#E4E4E7]'
@@ -1479,8 +1788,15 @@ export function AdminCatalogSection({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void saveProduct({ ...prod, bestSeller: !prod.bestSeller })}
-                      className={`px-2 py-1 rounded border text-[11px] font-medium cursor-pointer ${
+                      disabled={updatingProductId === prod.id}
+                      onClick={() =>
+                        void handleToggleProductField(
+                          prod,
+                          'bestSeller',
+                          prod.bestSeller ? 'Removed Best Seller Flag' : 'Marked Product Best Seller'
+                        )
+                      }
+                      className={`px-2 py-1 rounded border text-[11px] font-medium disabled:opacity-50 cursor-pointer ${
                         prod.bestSeller
                           ? 'bg-[#DC2626]/10 text-[#DC2626] border-[#DC2626]'
                           : 'bg-white text-[#71717A] border-[#E4E4E7]'
@@ -1493,8 +1809,15 @@ export function AdminCatalogSection({
                 <td className="py-3.5 px-4">
                   <button
                     type="button"
-                    onClick={() => void saveProduct({ ...prod, isActive: !prod.isActive })}
-                    className={`inline-flex items-center gap-1 text-xs font-semibold cursor-pointer ${
+                    disabled={updatingProductId === prod.id}
+                    onClick={() =>
+                      void handleToggleProductField(
+                        prod,
+                        'isActive',
+                        prod.isActive ? 'Hid Product' : 'Published Product'
+                      )
+                    }
+                    className={`inline-flex items-center gap-1 text-xs font-semibold disabled:opacity-50 cursor-pointer ${
                       prod.isActive ? 'text-emerald-700' : 'text-[#71717A]'
                     }`}
                   >
@@ -1516,8 +1839,14 @@ export function AdminCatalogSection({
                     onClick={() =>
                       onRequestConfirm(
                         'Delete Product',
-                        `Permanently remove "${prod.name}" from your catalog?`,
-                        () => deleteProduct(prod.id)
+                        `Permanently remove "${prod.name}" from your catalog? All other products and stock levels will remain untouched.`,
+                        async () => {
+                          await deleteProduct(prod.id);
+                          if (editingProduct?.id === prod.id) {
+                            initialEditStockRef.current = null;
+                            setEditingProduct(null);
+                          }
+                        }
                       )
                     }
                     className="p-2 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer"
@@ -1536,7 +1865,7 @@ export function AdminCatalogSection({
       {editingProduct && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setEditingProduct(null)}
+          onClick={() => !savingProduct && setEditingProduct(null)}
         >
           <form
             onSubmit={(e) => void handleSaveProductSubmit(e, false)}
@@ -1549,8 +1878,9 @@ export function AdminCatalogSection({
               </h2>
               <button
                 type="button"
+                disabled={savingProduct}
                 onClick={() => setEditingProduct(null)}
-                className="p-2 rounded-lg hover:bg-[#F4F4F5] cursor-pointer"
+                className="p-2 rounded-lg hover:bg-[#F4F4F5] disabled:opacity-50 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1561,15 +1891,16 @@ export function AdminCatalogSection({
             <div className="flex justify-end gap-3 pt-4 border-t border-[#E4E4E7]">
               <button
                 type="button"
+                disabled={savingProduct}
                 onClick={() => setEditingProduct(null)}
-                className="px-4 py-2.5 rounded-lg border border-[#E4E4E7] text-xs font-medium cursor-pointer"
+                className="px-4 py-2.5 rounded-lg border border-[#E4E4E7] text-xs font-medium disabled:opacity-50 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingProduct}
-                className="px-6 py-2.5 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
+                className="px-6 py-2.5 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-[#27272A] disabled:opacity-60 cursor-pointer"
               >
                 {savingProduct ? 'Saving...' : 'Save Changes'}
               </button>
