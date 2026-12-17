@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { ADMIN_EMAIL } from '../../lib/firebase';
+import { formatSafeEmail, formatSafeIdentityName, isOwnerAccountEmail } from '../../lib/firebase';
 import { STUDIO_GALLERY_IMAGES } from '../../data/seedCatalog';
 import type { Campaign, Coupon, Product, UserProfile } from '../../types';
 import { ProductImage } from '../ProductVisual';
@@ -126,21 +126,21 @@ export function AdminCustomersMarketingSection({
     return (
       <div className="space-y-8">
         <div className="grid lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 bg-white border border-[#E7E5DF] rounded-2xl divide-y divide-[#F4F3EF]">
+          <div className="lg:col-span-7 bg-white border border-[#E4E4E7] rounded-2xl divide-y divide-[#F4F4F5]">
             <div className="p-4 bg-[#FAFAFA] rounded-t-2xl flex items-center gap-2">
-              <Megaphone className="w-4 h-4 text-[#9E7D38]" />
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#111113]">
+              <Megaphone className="w-4 h-4 text-[#DC2626]" />
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#09090B]">
                 Promotional Campaigns &amp; Homepage Ads ({allCampaignsForAdmin.length})
               </p>
             </div>
             {allCampaignsForAdmin.map((camp) => (
               <div key={camp.id} className="p-4 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-16 h-12 rounded-lg overflow-hidden bg-[#F4F3EF] shrink-0">
+                  <div className="w-16 h-12 rounded-lg overflow-hidden bg-[#F4F4F5] shrink-0">
                     <ProductImage src={camp.imageUrl} alt={camp.title} />
                   </div>
                   <div className="min-w-0">
-                    <p className="font-semibold text-sm text-[#111113] truncate">{camp.title}</p>
+                    <p className="font-semibold text-sm text-[#09090B] truncate">{camp.title}</p>
                     <p className="text-xs text-[#71717A] truncate">
                       {camp.badgeText} · Ends {camp.endDate} · {camp.isActive ? 'Live' : 'Paused'}
                     </p>
@@ -160,7 +160,7 @@ export function AdminCustomersMarketingSection({
                       setCampEnd(camp.endDate);
                       setCampActive(camp.isActive);
                     }}
-                    className="p-2 rounded-lg hover:bg-[#F4F3EF] cursor-pointer"
+                    className="p-2 rounded-lg hover:bg-[#F4F4F5] cursor-pointer"
                   >
                     <Edit3 className="w-4 h-4" />
                   </button>
@@ -200,9 +200,9 @@ export function AdminCustomersMarketingSection({
               setCampTitle('');
               setCampSubtitle('');
             }}
-            className="lg:col-span-5 bg-white border border-[#E7E5DF] rounded-2xl p-6 space-y-3.5"
+            className="lg:col-span-5 bg-white border border-[#E4E4E7] rounded-2xl p-6 space-y-3.5"
           >
-            <h2 className="font-display text-lg font-semibold text-[#111113]">
+            <h2 className="font-display text-lg font-semibold text-[#09090B]">
               {editingCampId ? 'Edit Promotional Banner' : 'Create Campaign / Offer'}
             </h2>
             <input
@@ -211,14 +211,14 @@ export function AdminCustomersMarketingSection({
               value={campTitle}
               onChange={(e) => setCampTitle(e.target.value)}
               placeholder="Campaign Headline"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
             />
             <textarea
               rows={2}
               value={campSubtitle}
               onChange={(e) => setCampSubtitle(e.target.value)}
               placeholder="Offer description shown on homepage banner..."
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
             />
             <div className="grid grid-cols-2 gap-3">
               <input
@@ -226,14 +226,14 @@ export function AdminCustomersMarketingSection({
                 value={campBadge}
                 onChange={(e) => setCampBadge(e.target.value)}
                 placeholder="Label (e.g. Flash Sale)"
-                className="px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+                className="px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs"
               />
               <input
                 type="text"
                 value={campEnd}
                 onChange={(e) => setCampEnd(e.target.value)}
                 placeholder="End date (YYYY-MM-DD)"
-                className="px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+                className="px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs"
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -242,12 +242,12 @@ export function AdminCustomersMarketingSection({
                 value={campCta}
                 onChange={(e) => setCampCta(e.target.value)}
                 placeholder="Button text"
-                className="px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+                className="px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs"
               />
               <select
                 value={campTarget}
                 onChange={(e) => setCampTarget(e.target.value)}
-                className="px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+                className="px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs"
               >
                 <option value="All">All Categories</option>
                 {allCategoriesForAdmin.map((cat) => (
@@ -263,9 +263,9 @@ export function AdminCustomersMarketingSection({
                 value={campImage}
                 onChange={(e) => setCampImage(e.target.value)}
                 placeholder="Banner Image URL"
-                className="flex-1 px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+                className="flex-1 px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs"
               />
-              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#F4F3EF] border border-[#E7E5DF] text-xs font-medium cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#F4F4F5] border border-[#E4E4E7] text-xs font-medium cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
                 {uploadingCampImg ? '...' : 'Upload'}
                 <input
@@ -306,14 +306,14 @@ export function AdminCustomersMarketingSection({
                     setCampTitle('');
                     setCampSubtitle('');
                   }}
-                  className="px-4 py-3 rounded-lg border border-[#E7E5DF] text-xs font-medium cursor-pointer"
+                  className="px-4 py-3 rounded-lg border border-[#E4E4E7] text-xs font-medium cursor-pointer"
                 >
                   Cancel
                 </button>
               )}
               <button
                 type="submit"
-                className="flex-1 py-3 rounded-lg bg-[#111113] text-white text-sm font-semibold hover:bg-[#27272A] cursor-pointer"
+                className="flex-1 py-3 rounded-lg bg-[#09090B] text-white text-sm font-semibold hover:bg-[#27272A] cursor-pointer"
               >
                 Save Campaign
               </button>
@@ -322,10 +322,10 @@ export function AdminCustomersMarketingSection({
         </div>
 
         {/* Product Special Offers Quick Manager */}
-        <div className="bg-white border border-[#E7E5DF] rounded-2xl overflow-hidden">
-          <div className="p-5 border-b border-[#E7E5DF] flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-white border border-[#E4E4E7] rounded-2xl overflow-hidden">
+          <div className="p-5 border-b border-[#E4E4E7] flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-lg font-semibold text-[#111113]">
+              <h2 className="font-display text-lg font-semibold text-[#09090B]">
                 Product Flash Deals &amp; Special Offers
               </h2>
               <p className="text-xs text-[#71717A]">
@@ -337,13 +337,13 @@ export function AdminCustomersMarketingSection({
               value={offerSearch}
               onChange={(e) => setOfferSearch(e.target.value)}
               placeholder="Filter devices..."
-              className="w-full sm:w-64 px-3.5 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+              className="w-full sm:w-64 px-3.5 py-2 rounded-lg border border-[#E4E4E7] text-xs"
             />
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-[#FAFAFA] border-b border-[#E7E5DF] text-xs uppercase text-[#71717A]">
+              <thead className="bg-[#FAFAFA] border-b border-[#E4E4E7] text-xs uppercase text-[#71717A]">
                 <tr>
                   <th className="py-3 px-4">Product</th>
                   <th className="py-3 px-4">Regular Price</th>
@@ -351,14 +351,14 @@ export function AdminCustomersMarketingSection({
                   <th className="py-3 px-4">Offer Badge</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F4F3EF]">
+              <tbody className="divide-y divide-[#F4F4F5]">
                 {filteredOfferProducts.map((prod) => {
                   const draft = priceDrafts[prod.id] ?? String(prod.discountedPrice);
                   const dirty = draft !== String(prod.discountedPrice);
                   return (
                     <tr key={prod.id} className="hover:bg-[#FAFAFA]">
                       <td className="py-3 px-4">
-                        <p className="font-semibold text-[#111113] text-xs">{prod.name}</p>
+                        <p className="font-semibold text-[#09090B] text-xs">{prod.name}</p>
                         <p className="text-[11px] text-[#71717A]">{prod.brand}</p>
                       </td>
                       <td className="py-3 px-4 text-xs text-[#71717A] tabular-nums">
@@ -374,13 +374,13 @@ export function AdminCustomersMarketingSection({
                             onChange={(e) =>
                               setPriceDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
                             }
-                            className="w-24 px-2.5 py-1.5 rounded border border-[#E7E5DF] text-xs tabular-nums"
+                            className="w-24 px-2.5 py-1.5 rounded border border-[#E4E4E7] text-xs tabular-nums"
                           />
                           {dirty && (
                             <button
                               type="button"
                               onClick={() => void applyOfferPrice(prod)}
-                              className="px-2.5 py-1.5 rounded bg-[#111113] text-white text-[11px] font-semibold cursor-pointer"
+                              className="px-2.5 py-1.5 rounded bg-[#09090B] text-white text-[11px] font-semibold cursor-pointer"
                             >
                               Apply
                             </button>
@@ -395,8 +395,8 @@ export function AdminCustomersMarketingSection({
                           }
                           className={`px-3 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${
                             prod.specialOffer
-                              ? 'bg-[#C69C46]/20 border-[#C69C46] text-[#9E7D38]'
-                              : 'bg-white border-[#E7E5DF] text-[#71717A]'
+                              ? 'bg-[#DC2626]/10 border-[#DC2626] text-[#DC2626]'
+                              : 'bg-white border-[#E4E4E7] text-[#71717A]'
                           }`}
                         >
                           {prod.specialOffer ? 'Special Offer Active' : 'Mark as Offer'}
@@ -417,10 +417,10 @@ export function AdminCustomersMarketingSection({
   if (mode === 'coupons') {
     return (
       <div className="grid lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 bg-white border border-[#E7E5DF] rounded-2xl divide-y divide-[#F4F3EF]">
+        <div className="lg:col-span-7 bg-white border border-[#E4E4E7] rounded-2xl divide-y divide-[#F4F4F5]">
           <div className="p-4 bg-[#FAFAFA] rounded-t-2xl flex items-center gap-2">
-            <Tag className="w-4 h-4 text-[#9E7D38]" />
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#111113]">
+            <Tag className="w-4 h-4 text-[#DC2626]" />
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#09090B]">
               Active &amp; Saved Discount Coupons ({coupons.length})
             </p>
           </div>
@@ -432,7 +432,7 @@ export function AdminCustomersMarketingSection({
             coupons.map((cp) => (
               <div key={cp.id} className="p-4 flex items-center justify-between gap-4">
                 <div>
-                  <p className="font-mono text-sm font-semibold text-[#111113]">
+                  <p className="font-mono text-sm font-semibold text-[#09090B]">
                     {cp.code} ·{' '}
                     {cp.discountType === 'percentage'
                       ? `${cp.discountValue}%`
@@ -457,7 +457,7 @@ export function AdminCustomersMarketingSection({
                       setCpDesc(cp.description);
                       setCpActive(cp.isActive);
                     }}
-                    className="p-2 text-[#111113] hover:bg-[#F4F3EF] rounded-lg cursor-pointer"
+                    className="p-2 text-[#09090B] hover:bg-[#F4F4F5] rounded-lg cursor-pointer"
                     title="Edit coupon"
                   >
                     <Edit3 className="w-4 h-4" />
@@ -497,9 +497,9 @@ export function AdminCustomersMarketingSection({
             setCpCode('');
             setCpDesc('');
           }}
-          className="lg:col-span-5 bg-white border border-[#E7E5DF] rounded-2xl p-6 space-y-4"
+          className="lg:col-span-5 bg-white border border-[#E4E4E7] rounded-2xl p-6 space-y-4"
         >
-          <h2 className="font-display text-lg font-semibold text-[#111113]">
+          <h2 className="font-display text-lg font-semibold text-[#09090B]">
             Create / Update Coupon
           </h2>
           <input
@@ -508,16 +508,16 @@ export function AdminCustomersMarketingSection({
             value={cpCode}
             onChange={(e) => setCpCode(e.target.value.toUpperCase())}
             placeholder="Code (e.g. GHANI10, EID25)"
-            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm uppercase font-mono"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm uppercase font-mono"
           />
           <div className="grid grid-cols-2 gap-3">
             <select
               value={cpType}
               onChange={(e) => setCpType(e.target.value as 'percentage' | 'fixed')}
-              className="px-3 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+              className="px-3 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
             >
               <option value="percentage">Percentage (%)</option>
-              <option value="fixed">Fixed Amount</option>
+              <option value="fixed">Fixed Amount (PKR / Rs.)</option>
             </select>
             <input
               type="number"
@@ -525,8 +525,8 @@ export function AdminCustomersMarketingSection({
               min={1}
               value={cpValue}
               onChange={(e) => setCpValue(e.target.value)}
-              placeholder="Value"
-              className="px-3 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+              placeholder={cpType === 'percentage' ? 'Percentage %' : 'PKR Amount'}
+              className="px-3 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
             />
           </div>
           <input
@@ -534,8 +534,8 @@ export function AdminCustomersMarketingSection({
             min={0}
             value={cpMinOrder}
             onChange={(e) => setCpMinOrder(e.target.value)}
-            placeholder="Minimum Order Amount"
-            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            placeholder="Minimum Order Amount (PKR)"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
           />
           <input
             type="text"
@@ -543,7 +543,7 @@ export function AdminCustomersMarketingSection({
             value={cpDesc}
             onChange={(e) => setCpDesc(e.target.value)}
             placeholder="Description shown in cart"
-            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
           />
           <label className="flex items-center gap-2 text-xs font-medium">
             <input
@@ -555,7 +555,7 @@ export function AdminCustomersMarketingSection({
           </label>
           <button
             type="submit"
-            className="w-full py-3 rounded-lg bg-[#111113] text-white text-sm font-semibold hover:bg-[#27272A] cursor-pointer"
+            className="w-full py-3 rounded-lg bg-[#09090B] text-white text-sm font-semibold hover:bg-[#27272A] cursor-pointer"
           >
             Save Coupon
           </button>
@@ -573,16 +573,16 @@ export function AdminCustomersMarketingSection({
           value={custSearch}
           onChange={(e) => setCustSearch(e.target.value)}
           placeholder="Search customers by name, email, phone, or city..."
-          className="w-full sm:w-80 px-4 py-2.5 rounded-lg bg-white border border-[#E7E5DF] text-sm"
+          className="w-full sm:w-80 px-4 py-2.5 rounded-lg bg-white border border-[#E4E4E7] text-sm"
         />
         <p className="text-xs text-[#71717A] tabular-nums">
           Showing {filteredCustomers.length} of {customers.length} customers
         </p>
       </div>
 
-      <div className="bg-white border border-[#E7E5DF] rounded-2xl overflow-x-auto">
+      <div className="bg-white border border-[#E4E4E7] rounded-2xl overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead className="bg-[#FAFAFA] border-b border-[#E7E5DF] text-xs uppercase text-[#71717A]">
+          <thead className="bg-[#FAFAFA] border-b border-[#E4E4E7] text-xs uppercase text-[#71717A]">
             <tr>
               <th className="py-3.5 px-4">Customer</th>
               <th className="py-3.5 px-4">Contact</th>
@@ -592,15 +592,19 @@ export function AdminCustomersMarketingSection({
               <th className="py-3.5 px-4 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#F4F3EF]">
+          <tbody className="divide-y divide-[#F4F4F5]">
             {filteredCustomers.map((c) => {
               const custOrders = orders.filter((o) => o.userId === c.uid);
-              const isRootOwner = c.email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+              const isRootOwner = isOwnerAccountEmail(c.email);
               return (
                 <tr key={c.uid} className="hover:bg-[#FAFAFA]">
                   <td className="py-3.5 px-4">
-                    <p className="font-medium text-[#111113]">{c.displayName}</p>
-                    <p className="text-xs text-[#71717A]">{c.email}</p>
+                    <p className="font-medium text-[#09090B]">
+                      {formatSafeIdentityName(c.displayName, c.email, 'Ghani Owner')}
+                    </p>
+                    <p className="text-xs text-[#71717A]">
+                      {formatSafeEmail(c.email, 'Protected Owner Account')}
+                    </p>
                   </td>
                   <td className="py-3.5 px-4 text-xs text-[#52525B]">{c.phone || '—'}</td>
                   <td className="py-3.5 px-4 text-xs text-[#52525B]">
@@ -622,7 +626,7 @@ export function AdminCustomersMarketingSection({
                         type="button"
                         onClick={() => setHistoryCustomer(c)}
                         title="View Order History"
-                        className="p-1.5 rounded-lg hover:bg-[#F4F3EF] cursor-pointer"
+                        className="p-1.5 rounded-lg hover:bg-[#F4F4F5] cursor-pointer"
                       >
                         <Eye className="w-4 h-4" />
                       </button>
@@ -630,7 +634,7 @@ export function AdminCustomersMarketingSection({
                         type="button"
                         onClick={() => openEditCustomer(c)}
                         title="Edit Customer Details"
-                        className="p-1.5 rounded-lg hover:bg-[#F4F3EF] cursor-pointer"
+                        className="p-1.5 rounded-lg hover:bg-[#F4F4F5] cursor-pointer"
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
@@ -685,24 +689,25 @@ export function AdminCustomersMarketingSection({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-[#E7E5DF] max-w-2xl w-full p-6 sm:p-8 max-h-[88vh] overflow-y-auto shadow-2xl"
+            className="bg-white rounded-2xl border border-[#E4E4E7] max-w-2xl w-full p-6 sm:p-8 max-h-[88vh] overflow-y-auto shadow-2xl"
           >
-            <div className="flex items-start justify-between pb-4 border-b border-[#E7E5DF] mb-4">
+            <div className="flex items-start justify-between pb-4 border-b border-[#E4E4E7] mb-4">
               <div>
-                <p className="text-xs uppercase tracking-wider text-[#9E7D38] font-semibold">
+                <p className="text-xs uppercase tracking-wider text-[#DC2626] font-semibold">
                   Customer Order History
                 </p>
-                <h3 className="font-display text-xl font-semibold text-[#111113]">
-                  {historyCustomer.displayName}
+                <h3 className="font-display text-xl font-semibold text-[#09090B]">
+                  {formatSafeIdentityName(historyCustomer.displayName, historyCustomer.email, 'Ghani Owner')}
                 </h3>
                 <p className="text-xs text-[#71717A]">
-                  {historyCustomer.email} · {historyCustomer.phone || 'No phone'}
+                  {formatSafeEmail(historyCustomer.email, 'Protected Owner Account')} ·{' '}
+                  {historyCustomer.phone || 'No phone'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setHistoryCustomer(null)}
-                className="p-2 rounded-lg hover:bg-[#F4F3EF] cursor-pointer"
+                className="p-2 rounded-lg hover:bg-[#F4F4F5] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -713,18 +718,18 @@ export function AdminCustomersMarketingSection({
                 This customer has not placed any orders yet.
               </p>
             ) : (
-              <div className="divide-y divide-[#F4F3EF]">
+              <div className="divide-y divide-[#F4F4F5]">
                 {orders
                   .filter((o) => o.userId === historyCustomer.uid)
                   .map((o) => (
                     <div key={o.id} className="py-3.5 flex items-center justify-between gap-4 text-xs">
                       <div>
-                        <p className="font-mono font-semibold text-[#111113]">{o.orderNumber}</p>
+                        <p className="font-mono font-semibold text-[#09090B]">{o.orderNumber}</p>
                         <p className="text-[#71717A]">
                           {o.items.length} items · {o.paymentMethod} · {o.status}
                         </p>
                       </div>
-                      <p className="font-semibold text-sm text-[#111113] tabular-nums">
+                      <p className="font-semibold text-sm text-[#09090B] tabular-nums">
                         {formatPrice(o.totalAmount)}
                       </p>
                     </div>
@@ -755,16 +760,16 @@ export function AdminCustomersMarketingSection({
               setEditingCustomer(null);
             }}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-[#E7E5DF] max-w-lg w-full p-6 sm:p-8 space-y-4 shadow-2xl"
+            className="bg-white rounded-2xl border border-[#E4E4E7] max-w-lg w-full p-6 sm:p-8 space-y-4 shadow-2xl"
           >
-            <div className="flex items-center justify-between pb-3 border-b border-[#E7E5DF]">
-              <h3 className="font-display text-lg font-semibold text-[#111113]">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E4E4E7]">
+              <h3 className="font-display text-lg font-semibold text-[#09090B]">
                 Edit Customer Profile
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingCustomer(null)}
-                className="p-2 rounded-lg hover:bg-[#F4F3EF] cursor-pointer"
+                className="p-2 rounded-lg hover:bg-[#F4F4F5] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -776,14 +781,14 @@ export function AdminCustomersMarketingSection({
                 value={cName}
                 onChange={(e) => setCName(e.target.value)}
                 placeholder="Full Name"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF]"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7]"
               />
               <input
                 type="text"
                 value={cPhone}
                 onChange={(e) => setCPhone(e.target.value)}
                 placeholder="Mobile Number"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF]"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7]"
               />
               <div className="grid grid-cols-2 gap-3">
                 <input
@@ -791,14 +796,14 @@ export function AdminCustomersMarketingSection({
                   value={cCountry}
                   onChange={(e) => setCCountry(e.target.value)}
                   placeholder="Country"
-                  className="px-3.5 py-2.5 rounded-lg border border-[#E7E5DF]"
+                  className="px-3.5 py-2.5 rounded-lg border border-[#E4E4E7]"
                 />
                 <input
                   type="text"
                   value={cCity}
                   onChange={(e) => setCCity(e.target.value)}
                   placeholder="City"
-                  className="px-3.5 py-2.5 rounded-lg border border-[#E7E5DF]"
+                  className="px-3.5 py-2.5 rounded-lg border border-[#E4E4E7]"
                 />
               </div>
               <textarea
@@ -806,7 +811,7 @@ export function AdminCustomersMarketingSection({
                 value={cAddress}
                 onChange={(e) => setCAddress(e.target.value)}
                 placeholder="Delivery Address"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF]"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7]"
               />
               <label className="flex items-center gap-2 text-xs font-medium text-red-700">
                 <input
@@ -817,17 +822,17 @@ export function AdminCustomersMarketingSection({
                 Block customer from placing orders
               </label>
             </div>
-            <div className="flex justify-end gap-2 pt-3 border-t border-[#E7E5DF]">
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#E4E4E7]">
               <button
                 type="button"
                 onClick={() => setEditingCustomer(null)}
-                className="px-4 py-2 rounded-lg border border-[#E7E5DF] text-xs cursor-pointer"
+                className="px-4 py-2 rounded-lg border border-[#E4E4E7] text-xs cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-lg bg-[#111113] text-white text-xs font-semibold cursor-pointer"
+                className="px-5 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold cursor-pointer"
               >
                 Save Customer
               </button>

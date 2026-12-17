@@ -17,6 +17,7 @@ import {
   MessageCircle,
   Package,
   Percent,
+  RefreshCw,
   Share2,
   ShieldAlert,
   ShieldCheck,
@@ -31,13 +32,18 @@ import {
   X,
 } from 'lucide-react';
 import { useStore, type AdminModuleKey } from '../context/StoreContext';
-import { ADMIN_EMAIL } from '../lib/firebase';
+import {
+  formatSafeEmail,
+  formatSafeIdentityName,
+  isOwnerAccountEmail,
+} from '../lib/firebase';
 import { AdminOverviewSection } from './admin/AdminOverviewSection';
 import { AdminOrdersSection } from './admin/AdminOrdersSection';
 import { AdminCatalogSection } from './admin/AdminCatalogSection';
 import { AdminCustomersMarketingSection } from './admin/AdminCustomersMarketingSection';
 import { AdminSettingsControlSection } from './admin/AdminSettingsControlSection';
 import { AdminReportsSection } from './admin/AdminReportsSection';
+import { BrandLogo, OfficialLogoMark } from './ProductVisual';
 
 interface ConfirmDialogState {
   title: string;
@@ -53,9 +59,13 @@ export function AdminDashboard() {
     adminRole,
     canAccessModule,
     user,
+    authSnapshot,
     resolvedUserEmail,
     signInWithGoogle,
     switchGoogleAccount,
+    reauthenticateWithGoogle,
+    refreshAuthSession,
+    sendVerificationEmailToUser,
     setView,
     allProductsForAdmin,
     allCategoriesForAdmin,
@@ -68,11 +78,13 @@ export function AdminDashboard() {
     settings,
     isUsingSeedProducts,
     seedOfficialCatalog,
+    t,
   } = useStore();
 
   const [tab, setTab] = useState<AdminModuleKey>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
@@ -81,24 +93,24 @@ export function AdminDashboard() {
       {
         heading: 'Dashboard & Catalog',
         items: [
-          { key: 'overview' as AdminModuleKey, label: 'Overview Dashboard', icon: BarChart3 },
+          { key: 'overview' as AdminModuleKey, label: t('overview'), icon: BarChart3 },
           {
             key: 'products' as AdminModuleKey,
-            label: `Products Management (${allProductsForAdmin.length})`,
+            label: `${t('products')} (${allProductsForAdmin.length})`,
             icon: Package,
           },
-          { key: 'add_mobile' as AdminModuleKey, label: 'Add New Mobile', icon: Smartphone },
+          { key: 'add_mobile' as AdminModuleKey, label: t('addMobile'), icon: Smartphone },
           {
             key: 'categories' as AdminModuleKey,
-            label: `Categories Management (${allCategoriesForAdmin.length})`,
+            label: `${t('categories')} (${allCategoriesForAdmin.length})`,
             icon: FolderTree,
           },
           {
             key: 'brands' as AdminModuleKey,
-            label: `Brands Management (${allBrandsForAdmin.length})`,
+            label: `${t('brands')} (${allBrandsForAdmin.length})`,
             icon: Award,
           },
-          { key: 'inventory' as AdminModuleKey, label: 'Inventory Management', icon: Boxes },
+          { key: 'inventory' as AdminModuleKey, label: t('inventory'), icon: Boxes },
         ],
       },
       {
@@ -106,18 +118,18 @@ export function AdminDashboard() {
         items: [
           {
             key: 'orders' as AdminModuleKey,
-            label: `Orders Management (${orders.length})`,
+            label: `${t('orders')} (${orders.length})`,
             icon: ShoppingCart,
           },
           {
             key: 'customers' as AdminModuleKey,
-            label: `Customers Management (${customers.length})`,
+            label: `${t('customers')} (${customers.length})`,
             icon: Users,
           },
-          { key: 'reports' as AdminModuleKey, label: 'Sales & Revenue Reports', icon: LineChart },
+          { key: 'reports' as AdminModuleKey, label: t('reports'), icon: LineChart },
           {
             key: 'reviews' as AdminModuleKey,
-            label: `Customer Reviews (${firestoreReviewsList.length})`,
+            label: `${t('customerReviewsHeading')} (${firestoreReviewsList.length})`,
             icon: Star,
           },
         ],
@@ -125,16 +137,16 @@ export function AdminDashboard() {
       {
         heading: 'Website & Marketing',
         items: [
-          { key: 'customization' as AdminModuleKey, label: 'Website Customization', icon: Globe },
-          { key: 'banners' as AdminModuleKey, label: 'Homepage Banner Management', icon: ImageIcon },
+          { key: 'customization' as AdminModuleKey, label: t('customization'), icon: Globe },
+          { key: 'banners' as AdminModuleKey, label: t('banners'), icon: ImageIcon },
           {
             key: 'offers' as AdminModuleKey,
-            label: `Offers & Discounts (${allCampaignsForAdmin.length})`,
+            label: `${t('offersTab')} (${allCampaignsForAdmin.length})`,
             icon: Percent,
           },
           {
             key: 'coupons' as AdminModuleKey,
-            label: `Coupon Management (${coupons.length})`,
+            label: `${t('couponsTab')} (${coupons.length})`,
             icon: Tag,
           },
         ],
@@ -142,20 +154,20 @@ export function AdminDashboard() {
       {
         heading: 'Payments & Channels',
         items: [
-          { key: 'payments' as AdminModuleKey, label: 'Payment Settings', icon: CreditCard },
-          { key: 'delivery' as AdminModuleKey, label: 'Delivery Settings', icon: Truck },
-          { key: 'whatsapp' as AdminModuleKey, label: 'WhatsApp Settings', icon: MessageCircle },
-          { key: 'contact' as AdminModuleKey, label: 'Contact Information', icon: Mail },
-          { key: 'social' as AdminModuleKey, label: 'Social Media Settings', icon: Share2 },
-          { key: 'pages' as AdminModuleKey, label: 'Pages Management', icon: FileText },
+          { key: 'payments' as AdminModuleKey, label: t('paymentsTab'), icon: CreditCard },
+          { key: 'delivery' as AdminModuleKey, label: t('deliveryTab'), icon: Truck },
+          { key: 'whatsapp' as AdminModuleKey, label: t('whatsappTab'), icon: MessageCircle },
+          { key: 'contact' as AdminModuleKey, label: t('contactTab'), icon: Mail },
+          { key: 'social' as AdminModuleKey, label: t('socialTab'), icon: Share2 },
+          { key: 'pages' as AdminModuleKey, label: t('pagesTab'), icon: FileText },
         ],
       },
       {
         heading: 'System & Security',
         items: [
-          { key: 'admin_users' as AdminModuleKey, label: 'Admin Users & Permissions', icon: UserCheck },
-          { key: 'general' as AdminModuleKey, label: 'General Settings', icon: Sliders },
-          { key: 'security' as AdminModuleKey, label: 'Security & Activity Logs', icon: Activity },
+          { key: 'admin_users' as AdminModuleKey, label: t('adminUsersTab'), icon: UserCheck },
+          { key: 'general' as AdminModuleKey, label: t('generalTab'), icon: Sliders },
+          { key: 'security' as AdminModuleKey, label: t('securityTab'), icon: Activity },
         ],
       },
     ],
@@ -168,6 +180,7 @@ export function AdminDashboard() {
       firestoreReviewsList.length,
       allCampaignsForAdmin.length,
       coupons.length,
+      t,
     ]
   );
 
@@ -178,9 +191,10 @@ export function AdminDashboard() {
   if (!authReady) {
     return (
       <div className="max-w-lg mx-auto px-4 py-20 text-center">
-        <div className="bg-white border border-[#E7E5DF] rounded-2xl p-8 shadow-sm">
-          <div className="w-10 h-10 rounded-full border-2 border-[#C69C46] border-t-transparent animate-spin mx-auto mb-4" />
-          <p className="text-sm font-medium text-[#111113]">Verifying administrator session...</p>
+        <div className="bg-white border border-[#E4E4E7] rounded-2xl p-8 shadow-sm">
+          <OfficialLogoMark sizeClass="w-20 h-20" className="mx-auto mb-4" />
+          <div className="w-8 h-8 rounded-full border-2 border-[#DC2626] border-t-transparent animate-spin mx-auto mb-3" />
+          <p className="text-sm font-medium text-[#09090B]">Verifying administrator session...</p>
         </div>
       </div>
     );
@@ -189,31 +203,28 @@ export function AdminDashboard() {
   if (!user) {
     return (
       <div className="max-w-lg mx-auto px-4 py-16 text-center">
-        <div className="bg-white border border-[#E7E5DF] rounded-2xl p-8 sm:p-10 shadow-sm">
-          <div className="w-12 h-12 rounded-full bg-[#111113] text-[#DFBE6F] flex items-center justify-center mx-auto mb-4">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
-          <h1 className="font-display text-2xl font-semibold text-[#111113] mb-2">
-            {settings.storeName || 'Ghani'} Control Panel
+        <div className="bg-white border border-[#E4E4E7] rounded-2xl p-8 sm:p-10 shadow-sm">
+          <OfficialLogoMark sizeClass="w-24 h-24" className="mx-auto mb-5" />
+          <h1 className="font-display text-2xl font-semibold text-[#09090B] mb-2">
+            {settings.storeName || 'GHANI-ONLINE STORE'} {t('adminDashboardTitle')}
           </h1>
           <p className="text-sm text-[#71717A] mb-6 leading-relaxed">
-            Sign in with your Super Admin, Manager, or Staff Google account (Owner:{' '}
-            <span className="font-medium text-[#111113]">{ADMIN_EMAIL}</span>) to manage the storefront.
+            Sign in with your authorized Super Admin, Manager, or Staff Google account to manage the storefront.
           </p>
           <div className="flex flex-col gap-3">
             <button
               type="button"
               onClick={() => void signInWithGoogle()}
-              className="w-full py-3.5 rounded-lg bg-[#111113] text-white text-sm font-semibold hover:bg-[#27272A] transition-colors cursor-pointer"
+              className="w-full py-3.5 rounded-lg bg-[#09090B] text-white text-sm font-semibold hover:bg-[#DC2626] transition-colors cursor-pointer"
             >
               Sign In with Google as Administrator
             </button>
             <button
               type="button"
               onClick={() => setView('home')}
-              className="w-full py-3 rounded-lg border border-[#E7E5DF] text-sm font-medium text-[#52525B] hover:text-[#111113] cursor-pointer"
+              className="w-full py-3 rounded-lg border border-[#E4E4E7] text-sm font-medium text-[#52525B] hover:text-[#09090B] cursor-pointer"
             >
-              Return to Storefront
+              {t('backToStorefront')}
             </button>
           </div>
         </div>
@@ -222,51 +233,127 @@ export function AdminDashboard() {
   }
 
   if (!isAdmin) {
-    const signedEmail = resolvedUserEmail || user.email || 'Unknown email';
-    const isOwnerEmail = signedEmail.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+    const rawSignedEmail = authSnapshot?.email || resolvedUserEmail || user.email || '';
+    const isOwnerEmail = isOwnerAccountEmail(rawSignedEmail);
+    const displaySignedAccount = formatSafeEmail(
+      rawSignedEmail,
+      'Ghani Owner (Protected Super Admin)'
+    );
+    const firebaseVerified = Boolean(authSnapshot?.emailVerified || authSnapshot?.tokenEmailVerified);
+    const providerLabel =
+      authSnapshot?.signInProvider === 'google.com'
+        ? 'Google OAuth (google.com)'
+        : authSnapshot?.signInProvider || authSnapshot?.providerIds.join(', ') || 'Unknown';
+    const isAccountVerified = Boolean(authSnapshot?.isAccountVerified);
+
+    const runReauth = async () => {
+      setAuthBusy(true);
+      await reauthenticateWithGoogle();
+      setAuthBusy(false);
+    };
+
+    const runRefresh = async () => {
+      setAuthBusy(true);
+      await refreshAuthSession();
+      setAuthBusy(false);
+    };
+
+    const runSwitch = async () => {
+      setAuthBusy(true);
+      await switchGoogleAccount();
+      setAuthBusy(false);
+    };
 
     return (
       <div className="max-w-lg mx-auto px-4 py-16 text-center">
-        <div className="bg-white border border-[#E7E5DF] rounded-2xl p-8 space-y-4 shadow-sm">
-          <ShieldAlert className="w-9 h-9 text-red-600 mx-auto" />
-          <h1 className="font-display text-xl font-semibold text-[#111113]">
-            Admin Access Restricted
-          </h1>
-          <div className="p-3.5 rounded-xl bg-[#FAFAFA] border border-[#E7E5DF] text-xs text-left space-y-1">
+        <div className="bg-white border border-[#E4E4E7] rounded-2xl p-8 space-y-4 shadow-sm">
+          <OfficialLogoMark sizeClass="w-20 h-20" className="mx-auto" />
+          <div className="flex items-center justify-center gap-2 text-[#DC2626]">
+            <ShieldAlert className="w-5 h-5" />
+            <h1 className="font-display text-xl font-semibold text-[#09090B]">
+              {t('restrictedAccessTitle')}
+            </h1>
+          </div>
+          <div className="p-3.5 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] text-xs text-start space-y-1.5">
             <p className="text-[#71717A]">
-              Signed-in Google Account:{' '}
-              <span className="font-semibold text-[#111113]">{signedEmail}</span>
+              Signed-in Account:{' '}
+              <span className="font-semibold text-[#09090B]">
+                {displaySignedAccount || 'Authenticated User'}
+              </span>
             </p>
             <p className="text-[#71717A]">
-              Authorized Owner Account:{' '}
-              <span className="font-semibold text-[#9E7D38]">{ADMIN_EMAIL}</span>
+              Authorized Owner Identity:{' '}
+              <span className="font-semibold text-[#DC2626]">Ghani Owner (Protected)</span>
             </p>
             <p className="text-[#71717A]">
-              Email Verification:{' '}
-              <span className={user.emailVerified ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
-                {user.emailVerified ? 'Verified' : 'Unverified'}
+              Authentication Provider:{' '}
+              <span className="font-semibold text-[#09090B]">{providerLabel}</span>
+            </p>
+            <p className="text-[#71717A]">
+              Firebase Email Verified:{' '}
+              <span className={firebaseVerified ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
+                {firebaseVerified ? 'Verified' : 'Unverified'}
+              </span>
+            </p>
+            <p className="text-[#71717A]">
+              Verification Status:{' '}
+              <span className={isAccountVerified ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
+                {isAccountVerified
+                  ? authSnapshot?.isVerifiedGoogleAccount && !firebaseVerified
+                    ? 'Verified via Google OAuth'
+                    : 'Verified'
+                  : 'Unverified'}
               </span>
             </p>
           </div>
           <p className="text-sm text-[#71717A]">
-            {isOwnerEmail && !user.emailVerified
-              ? 'Your Google account email is not marked verified yet. Please re-authenticate with Google.'
-              : `Your browser is currently signed into "${signedEmail}". Click below to pick ${ADMIN_EMAIL} or another authorized admin Google account.`}
+            {isOwnerEmail && !isAccountVerified
+              ? 'Your current Firebase session has not confirmed Google OAuth verification yet. Re-authenticate with Google below to reload your profile and refresh your security token.'
+              : 'This signed-in account does not hold administrator privileges. Click below to sign in with an authorized Super Admin, Manager, or Staff Google account.'}
           </p>
-          <div className="flex flex-wrap justify-center gap-3 pt-2">
+          <div className="flex flex-wrap justify-center gap-2.5 pt-2">
             <button
               type="button"
-              onClick={() => void switchGoogleAccount()}
-              className="px-5 py-2.5 rounded-lg bg-[#C69C46] text-[#111113] text-sm font-semibold hover:bg-[#DFBE6F] cursor-pointer"
+              disabled={authBusy}
+              onClick={() => void runReauth()}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#DC2626] text-white text-sm font-semibold hover:bg-[#B91C1C] disabled:opacity-60 cursor-pointer"
             >
-              Switch Google Account
+              <ShieldCheck className="w-4 h-4" />
+              {authBusy ? 'Verifying...' : 'Re-authenticate with Google & Refresh'}
             </button>
             <button
               type="button"
-              onClick={() => setView('home')}
-              className="px-5 py-2.5 rounded-lg bg-[#111113] text-white text-sm font-medium cursor-pointer"
+              disabled={authBusy}
+              onClick={() => void runRefresh()}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-[#E4E4E7] bg-white text-[#09090B] text-sm font-medium hover:bg-[#FAFAFA] disabled:opacity-60 cursor-pointer"
             >
-              Return to Storefront
+              <RefreshCw className={`w-4 h-4 ${authBusy ? 'animate-spin' : ''}`} />
+              Refresh Session
+            </button>
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={() => void runSwitch()}
+              className="px-4 py-2.5 rounded-lg border border-[#E4E4E7] bg-white text-[#52525B] text-sm font-medium hover:text-[#09090B] disabled:opacity-60 cursor-pointer"
+            >
+              Switch Google Account
+            </button>
+            {!isAccountVerified && authSnapshot?.signInProvider !== 'google.com' && (
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={() => void sendVerificationEmailToUser()}
+                className="px-4 py-2.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-sm font-medium hover:bg-amber-100 disabled:opacity-60 cursor-pointer"
+              >
+                Send Verification Email
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setView('home')}
+              className="px-4 py-2.5 rounded-lg bg-[#09090B] text-white text-sm font-medium cursor-pointer"
+            >
+              {t('backToStorefront')}
             </button>
           </div>
         </div>
@@ -277,6 +364,15 @@ export function AdminDashboard() {
   const activeTab: AdminModuleKey = canAccessModule(tab) ? tab : 'overview';
   const roleLabel =
     adminRole === 'super_admin' ? 'Super Admin' : adminRole === 'manager' ? 'Manager' : 'Staff';
+  const safeAdminDisplay = formatSafeIdentityName(
+    user.displayName,
+    resolvedUserEmail || user.email,
+    'Ghani Owner'
+  );
+  const safeAdminSubtitle = formatSafeEmail(
+    resolvedUserEmail || user.email,
+    'Super Admin (Protected)'
+  );
 
   const handleSeed = async () => {
     setSeeding(true);
@@ -286,14 +382,16 @@ export function AdminDashboard() {
 
   const sidebarContent = (
     <div className="flex flex-col h-full">
-      <div className="p-5 border-b border-white/10">
-        <p className="text-[11px] uppercase tracking-[0.2em] text-[#DFBE6F] font-semibold">
-          {roleLabel} Access
-        </p>
-        <p className="font-display text-lg font-semibold text-white mt-0.5 truncate">
-          {settings.storeName || 'Ghani Online Shop'}
-        </p>
-        <p className="text-xs text-zinc-400 truncate mt-0.5">{resolvedUserEmail || user.email}</p>
+      <div className="p-5 border-b border-white/10 space-y-2.5">
+        <BrandLogo dark compact />
+        <div className="pt-1">
+          <p className="text-[11px] uppercase tracking-[0.2em] text-[#F87171] font-semibold">
+            {roleLabel} Access
+          </p>
+          <p className="text-xs text-zinc-400 truncate mt-0.5">
+            {safeAdminDisplay} · {safeAdminSubtitle}
+          </p>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-3 space-y-4">
@@ -319,12 +417,12 @@ export function AdminDashboard() {
                       }}
                       className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                         active
-                          ? 'bg-[#C69C46] text-[#111113] font-semibold'
+                          ? 'bg-[#DC2626] text-white font-semibold shadow-xs'
                           : 'text-zinc-300 hover:bg-white/10 hover:text-white'
                       }`}
                     >
                       <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate text-left">{item.label}</span>
+                      <span className="truncate text-start">{item.label}</span>
                     </button>
                   );
                 })}
@@ -340,18 +438,18 @@ export function AdminDashboard() {
           onClick={() => setView('home')}
           className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-white/15 text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 cursor-pointer"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Back to Live Storefront
+          <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+          {t('backToStorefront')}
         </button>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-[#F5F4F0]">
+    <div className="min-h-[calc(100vh-4rem)] bg-[#FAFAFA]">
       <div className="max-w-[1440px] mx-auto flex">
         {/* Desktop Sidebar */}
-        <aside className="hidden lg:block w-72 shrink-0 bg-[#111113] text-white h-[calc(100vh-4rem)] sticky top-16 self-start">
+        <aside className="hidden lg:block w-72 shrink-0 bg-[#09090B] text-white h-[calc(100vh-4rem)] sticky top-16 self-start">
           {sidebarContent}
         </aside>
 
@@ -363,7 +461,7 @@ export function AdminDashboard() {
           >
             <aside
               onClick={(e) => e.stopPropagation()}
-              className="w-72 bg-[#111113] text-white h-full relative"
+              className="w-72 bg-[#09090B] text-white h-full relative"
             >
               <button
                 type="button"
@@ -380,21 +478,21 @@ export function AdminDashboard() {
 
         {/* Main Workspace */}
         <div className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#E7E5DF]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#E4E4E7]">
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
-                className="lg:hidden p-2 rounded-lg bg-white border border-[#E7E5DF] text-[#111113] cursor-pointer"
+                className="lg:hidden p-2 rounded-lg bg-white border border-[#E4E4E7] text-[#09090B] cursor-pointer"
                 aria-label="Open admin menu"
               >
                 <Menu className="w-5 h-5" />
               </button>
               <div>
-                <p className="text-xs uppercase tracking-widest text-[#9E7D38] font-semibold">
+                <p className="text-xs uppercase tracking-widest text-[#DC2626] font-semibold">
                   {roleLabel} Control Panel
                 </p>
-                <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#111113]">
+                <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#09090B]">
                   {navGroups
                     .flatMap((g) => g.items)
                     .find((i) => i.key === activeTab)?.label.replace(/\s*\(\d+\)$/, '') ||
@@ -414,7 +512,7 @@ export function AdminDashboard() {
                   type="button"
                   disabled={seeding}
                   onClick={() => void handleSeed()}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#C69C46] text-[#111113] text-xs font-semibold hover:bg-[#DFBE6F] cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#DC2626] text-white text-xs font-semibold hover:bg-[#B91C1C] cursor-pointer"
                 >
                   <Database className="w-4 h-4" />
                   {seeding ? 'Publishing Catalog...' : 'Publish Official Catalog to Firestore'}
@@ -481,9 +579,9 @@ export function AdminDashboard() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-[#E7E5DF] max-w-md w-full p-6 shadow-2xl space-y-4"
+            className="bg-white rounded-2xl border border-[#E4E4E7] max-w-md w-full p-6 shadow-2xl space-y-4"
           >
-            <h3 className="font-display text-lg font-semibold text-[#111113]">
+            <h3 className="font-display text-lg font-semibold text-[#09090B]">
               {confirmState.title}
             </h3>
             <p className="text-sm text-[#52525B] leading-relaxed">{confirmState.message}</p>
@@ -492,7 +590,7 @@ export function AdminDashboard() {
                 type="button"
                 disabled={confirmBusy}
                 onClick={() => setConfirmState(null)}
-                className="px-4 py-2 rounded-lg border border-[#E7E5DF] text-xs font-medium cursor-pointer"
+                className="px-4 py-2 rounded-lg border border-[#E4E4E7] text-xs font-medium cursor-pointer"
               >
                 Cancel
               </button>

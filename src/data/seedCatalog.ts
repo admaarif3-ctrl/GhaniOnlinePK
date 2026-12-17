@@ -9,6 +9,7 @@ import type {
   StoreSettings,
 } from '../types';
 
+export const OFFICIAL_LOGO_URL = '/assets/aistudio/logo.png_19439f91.jpg';
 export const HERO_BANNER_IMAGE = '/src/assets/images/hero_flagship_smartphones_1797408475834.jpg';
 
 export const STUDIO_GALLERY_IMAGES = [
@@ -39,18 +40,20 @@ export const STUDIO_GALLERY_IMAGES = [
 ];
 
 export const DEFAULT_SETTINGS: StoreSettings = {
-  whatsappNumber: '971501234567',
-  standardDeliveryFee: 15,
-  freeDeliveryThreshold: 299,
+  whatsappNumber: '923001234567',
+  standardDeliveryFee: 250,
+  freeDeliveryThreshold: 15000,
   bankAccountDetails:
-    'Ghani Electronics Trading LLC · Emirates NBD · IBAN: AE480260001015849201401 · Reference your Order Number',
-  announcementText: 'Complimentary Express Delivery on orders above $299 · Use code GHANI10 for 10% off',
-  currencySymbol: '$',
-  storeName: 'Ghani Online Shop',
-  logoUrl: '',
-  primaryColor: '#111113',
-  accentColor: '#C69C46',
-  backgroundColor: '#FAFAFA',
+    'GHANI-ONLINE STORE · Meezan Bank / HBL · IBAN: PK36MEZN0002810104920140 · Reference your Order Number',
+  announcementText:
+    'GHANI-ONLINE STORE · All iPhone, Android Phones, Accessories & Luxury Watches · Free Delivery Rs. 15,000+',
+  currencySymbol: 'Rs. ',
+  currencyCode: 'PKR',
+  storeName: 'GHANI-ONLINE STORE',
+  logoUrl: OFFICIAL_LOGO_URL,
+  primaryColor: '#09090B',
+  accentColor: '#DC2626',
+  backgroundColor: '#FFFFFF',
   fontFamily: 'luxury',
   navConfig: {
     homeLabel: 'Home',
@@ -63,10 +66,10 @@ export const DEFAULT_SETTINGS: StoreSettings = {
     showAbout: true,
     showContact: true,
   },
-  heroEyebrow: 'Official Flagship Destination',
-  heroTitle: 'Flagship Smartphones & Precision Electronics',
+  heroEyebrow: 'All iPhone · Android Phones · Accessories · Luxury Watches',
+  heroTitle: 'All iPhone, Android Phones, Accessories & Luxury Watches',
   heroSubtitle:
-    'Curated Apple iPhone, Samsung Galaxy Ultra, Xiaomi Leica, and Titanium Wearables. Sealed official stock with express delivery and Cash on Delivery.',
+    'Welcome to GHANI-ONLINE STORE. Sealed Apple iPhone, Android flagships, mobile accessories, and luxury watches in Pakistan (PKR) with Cash on Delivery and Bank Transfer.',
   heroImage: HERO_BANNER_IMAGE,
   heroSlides: [
     {
@@ -123,13 +126,14 @@ export const DEFAULT_SETTINGS: StoreSettings = {
     newsletter: true,
   },
   footerTagline:
-    'Luxury flagship smartphones, smart watches, wireless audio, and precision charging hardware delivered with official warranty.',
-  footerCopyright: 'Official Sealed Inventory · Express Delivery · Verified Warranty',
-  contactPhone: '+971 50 123 4567',
+    'GHANI-ONLINE STORE — All iPhone, Android Phones, Accessories and Luxury Watches delivered with official sealed warranty.',
+  footerCopyright: 'GHANI-ONLINE STORE · Official Sealed Inventory · Verified Warranty',
+  contactPhone: '+92 300 123 4567',
   contactEmail: 'concierge@ghanionlineshop.com',
-  storeAddress: 'Al Fahidi Electronics Pavilion, Bur Dubai, United Arab Emirates',
+  storeAddress: 'Hafeez Center & Hall Road Flagship Pavilion, Lahore, Pakistan',
   whatsappEnabled: true,
-  whatsappMessage: 'Hello Ghani Online Shop! I would like assistance with a smartphone or order.',
+  whatsappMessage:
+    'Hello GHANI-ONLINE STORE! I would like assistance with an iPhone, Android phone, accessory, or luxury watch.',
   socialLinks: {
     instagram: 'https://instagram.com',
     facebook: 'https://facebook.com',
@@ -141,19 +145,45 @@ export const DEFAULT_SETTINGS: StoreSettings = {
     enableCOD: true,
     enableBankTransfer: true,
     enableOnlineCard: false,
+    enableDebitCard: false,
+    enableCreditCard: false,
+    enableApplePay: false,
     cardGatewayProvider: 'Stripe',
     cardPublicKey: '',
-    cardInstructions: 'Pay securely by Visa, Mastercard, or Apple Pay via hosted merchant gateway.',
+    cardInstructions:
+      'Pay securely in Pakistani Rupees (PKR) using your Visa or Mastercard Debit or Credit Card.',
+    appleMerchantId: '',
+    appleMerchantName: 'GHANI-ONLINE STORE',
+    applePayInstructions:
+      'Express biometric Apple Pay checkout supported on Safari across iPhone, iPad, and Mac.',
   },
   deliveryAreas: [
-    { id: 'area-dubai', region: 'Dubai & Abu Dhabi Express', fee: 10, estimatedTime: 'Same-day / 24 hours', isActive: true },
-    { id: 'area-uae', region: 'UAE Northern Emirates', fee: 15, estimatedTime: '1–2 Business Days', isActive: true },
-    { id: 'area-gcc', region: 'GCC & International Courier', fee: 30, estimatedTime: '2–4 Business Days', isActive: true },
+    {
+      id: 'area-lahore-karachi-isb',
+      region: 'Lahore, Karachi & Islamabad Express',
+      fee: 250,
+      estimatedTime: 'Same-day / 24 hours',
+      isActive: true,
+    },
+    {
+      id: 'area-punjab-sindh',
+      region: 'Punjab & Sindh Major Cities',
+      fee: 350,
+      estimatedTime: '1–2 Business Days',
+      isActive: true,
+    },
+    {
+      id: 'area-nationwide',
+      region: 'Nationwide Insured Courier (Pakistan)',
+      fee: 500,
+      estimatedTime: '2–4 Business Days',
+      isActive: true,
+    },
   ],
   estimatedDeliveryTime: 'Same-day to 48 hours express courier',
   maintenanceMode: false,
   maintenanceMessage:
-    'Ghani Online Shop is currently undergoing scheduled inventory and system maintenance. We will be back online shortly.',
+    'GHANI-ONLINE STORE is currently undergoing scheduled inventory and system maintenance. We will be back online shortly.',
 };
 
 export const DEFAULT_CATEGORIES: Category[] = [
@@ -211,16 +241,16 @@ export const DEFAULT_CMS_PAGES: CmsPage[] = [
   {
     id: 'about',
     slug: 'about',
-    title: 'About Ghani Online Shop',
-    subtitle: 'Official flagship smartphones, precision wearables, and authentic electronics curated with white-glove delivery.',
-    body: `Ghani Online Shop was founded with a singular standard: every flagship smartphone, smartwatch, and acoustic accessory we ship is 100% authentic, factory-sealed, and backed by verifiable manufacturer warranty.
+    title: 'About GHANI-ONLINE STORE',
+    subtitle: 'All iPhone, Android Phones, Accessories, and Luxury Watches curated with official sealed warranty.',
+    body: `GHANI-ONLINE STORE was founded with a singular standard: every Apple iPhone, Android flagship smartphone, luxury timepiece, and mobile accessory we ship is 100% authentic, factory-sealed, and backed by verifiable warranty.
 
-From Apple iPhone Titanium and Samsung Galaxy S Ultra to Xiaomi Leica, Oppo Hasselblad, and Vivo ZEISS optics, we curate the highest-performing mobile hardware alongside precision GaN charging accessories.
+From Apple iPhone Titanium and Samsung Galaxy S Ultra to Xiaomi Leica, Oppo Hasselblad, Vivo ZEISS, and luxury watches, we curate premier mobile hardware alongside precision GaN charging accessories.
 
-Why Shop With Ghani Online Shop:
+Why Shop With GHANI-ONLINE STORE:
 • Official Factory-Sealed Inventory — Zero refurbished surprises or grey-market compromises.
 • Express Doorstep Delivery — Same-day dispatch in major metro regions with live tracking.
-• Flexible Payment Options — Cash on Delivery upon inspection, verified Bank Transfer, and instant WhatsApp concierge support.`,
+• Flexible Payment Options — Cash on Delivery upon inspection and verified Bank Transfer ready anytime (with optional Card / Apple Pay when enabled).`,
     isPublished: true,
   },
   {
@@ -240,14 +270,14 @@ Corporate fleet orders and VIP trade-in quotes are handled directly by our manag
     id: 'privacy',
     slug: 'privacy',
     title: 'Privacy Policy',
-    subtitle: 'How Ghani Online Shop safeguards your personal profile, order history, and delivery details.',
-    body: `Ghani Online Shop respects your privacy and isolates all personal customer information within authenticated, role-protected storage.
+    subtitle: 'How GHANI-ONLINE STORE safeguards your personal profile, order history, and delivery details.',
+    body: `GHANI-ONLINE STORE respects your privacy and isolates all personal customer information within authenticated, role-protected storage.
 
 1. Information We Collect
 We collect only the details necessary to process and deliver your electronics orders: your name, verified email address, mobile contact number, delivery destination, and order history.
 
-2. How We Use Your Data
-Your details are used strictly for order fulfillment, invoice generation, courier coordination, warranty verification, and requested promotional alerts. We never sell or rent customer data to third parties.
+2. Payment Security
+Orders work seamlessly via Cash on Delivery and Bank Transfer, and any optional card or Apple Pay transactions are processed through tokenized PCI-compliant gateway sessions. GHANI-ONLINE STORE never collects or stores raw card numbers or CVV codes.
 
 3. Account Security & Control
 Customers can update saved delivery addresses, manage favorites, and review past invoices anytime inside My Account.`,
@@ -258,16 +288,16 @@ Customers can update saved delivery addresses, manage favorites, and review past
     slug: 'terms',
     title: 'Terms & Conditions',
     subtitle: 'Official warranty coverage, Cash on Delivery verification, return eligibility, and fulfillment terms.',
-    body: `By placing an order with Ghani Online Shop, you agree to the following terms of sale and service:
+    body: `By placing an order with GHANI-ONLINE STORE, you agree to the following terms of sale and service:
 
 1. Product Authenticity & Warranty
 All devices are delivered factory-sealed with official manufacturer or certified regional warranty coverage as specified on each product page.
 
-2. Orders & Pricing
-All prices and active coupon discounts are confirmed at checkout. Orders placed via Cash on Delivery or Bank Transfer undergo verification prior to courier dispatch.
+2. Orders & Pricing in PKR
+All prices and active coupon discounts are confirmed in Pakistani Rupees (PKR) at checkout. Orders placed via Cash on Delivery or Bank Transfer undergo verification prior to courier dispatch.
 
 3. Returns & Exchanges
-Unopened, factory-sealed items may be returned or exchanged within 7 days of delivery. Manufacturing defects are covered immediately under official warranty service centers.`,
+Unopened, factory-sealed items may be returned or exchanged within 7 days of delivery. Approved online card or Apple Pay refunds are issued back to the original payment method.`,
     isPublished: true,
   },
 ];
@@ -278,26 +308,26 @@ export const DEFAULT_COUPONS: Coupon[] = [
     code: 'GHANI10',
     discountType: 'percentage',
     discountValue: 10,
-    minOrderAmount: 100,
-    description: '10% off orders above $100',
+    minOrderAmount: 15000,
+    description: '10% off orders above Rs. 15,000',
     isActive: true,
   },
   {
     id: 'VIP50',
     code: 'VIP50',
     discountType: 'fixed',
-    discountValue: 50,
-    minOrderAmount: 450,
-    description: '$50 instant savings on flagship devices over $450',
+    discountValue: 5000,
+    minOrderAmount: 100000,
+    description: 'Rs. 5,000 instant savings on flagship devices over Rs. 100,000',
     isActive: true,
   },
   {
     id: 'WELCOME15',
     code: 'WELCOME15',
     discountType: 'fixed',
-    discountValue: 15,
-    minOrderAmount: 50,
-    description: '$15 off accessories and audio over $50',
+    discountValue: 2000,
+    minOrderAmount: 12000,
+    description: 'Rs. 2,000 off accessories and audio over Rs. 12,000',
     isActive: true,
   },
 ];
@@ -310,8 +340,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Apple iPhone',
     description:
       'Forged in Grade 5 titanium with the A18 Pro chip, 4K 120fps Dolby Vision capture, Camera Control, and our longest battery life ever in an iPhone.',
-    originalPrice: 1299,
-    discountedPrice: 1189,
+    currencyCode: 'PKR',
+    originalPrice: 419999,
+    discountedPrice: 389999,
     stock: 18,
     images: [
       '/src/assets/images/product_iphone_titanium_1797408476746.jpg',
@@ -343,8 +374,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Samsung',
     description:
       'Precision titanium frame housing an integrated S Pen, 200MP quad-telephoto ProVisual Engine, and anti-reflective Gorilla Armor 2 glass.',
-    originalPrice: 1249,
-    discountedPrice: 1099,
+    currencyCode: 'PKR',
+    originalPrice: 399999,
+    discountedPrice: 359999,
     stock: 22,
     images: [
       '/src/assets/images/product_samsung_ultra_1797408476294.jpg',
@@ -376,8 +408,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Smart Watches',
     description:
       'Aerospace-grade titanium and sapphire crystal smartwatch engineered for endurance, dual-frequency GPS, ECG telemetry, and 72-hour low-power mode.',
-    originalPrice: 849,
-    discountedPrice: 769,
+    currencyCode: 'PKR',
+    originalPrice: 249999,
+    discountedPrice: 229999,
     stock: 15,
     images: [
       '/src/assets/images/product_smartwatch_gold_1797408476579.jpg',
@@ -409,8 +442,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'AirPods & Earbuds',
     description:
       'Studio-caliber Active Noise Cancellation powered by the H2 chip, Adaptive Audio, Personalized Spatial Audio, and Precision Finding MagSafe case.',
-    originalPrice: 249,
-    discountedPrice: 215,
+    currencyCode: 'PKR',
+    originalPrice: 74999,
+    discountedPrice: 64999,
     stock: 40,
     images: [
       '/src/assets/images/product_wireless_earbuds_1797408476886.jpg',
@@ -442,8 +476,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Xiaomi',
     description:
       'Co-engineered with Leica Summilux optics featuring a 1-inch main sensor, 200MP periscope telephoto, and 90W HyperCharge.',
-    originalPrice: 1099,
-    discountedPrice: 979,
+    currencyCode: 'PKR',
+    originalPrice: 319999,
+    discountedPrice: 289999,
     stock: 14,
     images: [
       '/src/assets/images/product_samsung_ultra_1797408476294.jpg',
@@ -475,8 +510,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Oppo',
     description:
       'Dual-periscope Hasselblad Master Camera system with quick-capture shutter button and ultra-dense Silicon-Carbon 5,910 mAh battery.',
-    originalPrice: 999,
-    discountedPrice: 899,
+    currencyCode: 'PKR',
+    originalPrice: 289999,
+    discountedPrice: 259999,
     stock: 11,
     images: [
       '/src/assets/images/product_iphone_titanium_1797408476746.jpg',
@@ -508,8 +544,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Vivo',
     description:
       'Equipped with the V3+ imaging chip and 200MP ZEISS APO telephoto lens for crisp concert, portrait, and low-light photography.',
-    originalPrice: 949,
-    discountedPrice: 869,
+    currencyCode: 'PKR',
+    originalPrice: 279999,
+    discountedPrice: 249999,
     stock: 16,
     images: [
       '/src/assets/images/product_samsung_ultra_1797408476294.jpg',
@@ -541,8 +578,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Tecno',
     description:
       'Ultra-slim aerospace-hinge foldable flagship with dual 120Hz LTPO displays, LOEWE-inspired vegan finish, and Universal Tone portrait imaging.',
-    originalPrice: 899,
-    discountedPrice: 779,
+    currencyCode: 'PKR',
+    originalPrice: 269999,
+    discountedPrice: 234999,
     stock: 9,
     images: [
       '/src/assets/images/product_iphone_titanium_1797408476746.jpg',
@@ -574,8 +612,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Infinix',
     description:
       'Built for creators with 4K 60fps front and rear stabilization, GoPro mode integration, 144Hz curved AMOLED, and 20W magnetic wireless charging.',
-    originalPrice: 449,
-    discountedPrice: 389,
+    currencyCode: 'PKR',
+    originalPrice: 129999,
+    discountedPrice: 114999,
     stock: 25,
     images: [
       '/src/assets/images/product_samsung_ultra_1797408476294.jpg',
@@ -607,8 +646,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Realme',
     description:
       'Underwater photography IP69 flagship powered by Snapdragon 8 Elite, 6,500 mAh Titan battery, and blazing 120W SuperVOOC charging.',
-    originalPrice: 749,
-    discountedPrice: 669,
+    currencyCode: 'PKR',
+    originalPrice: 219999,
+    discountedPrice: 194999,
     stock: 19,
     images: [
       '/src/assets/images/product_iphone_titanium_1797408476746.jpg',
@@ -640,8 +680,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Chargers & Cables',
     description:
       'Anodized obsidian & champagne gold 3-port 100W GaN PD 3.1 desktop wall adapter paired with a 2m Kevlar-braided 240W USB-C cable.',
-    originalPrice: 89,
-    discountedPrice: 69,
+    currencyCode: 'PKR',
+    originalPrice: 24999,
+    discountedPrice: 18999,
     stock: 65,
     images: [
       '/src/assets/images/product_accessories_charger_1797408477610.jpg',
@@ -672,8 +713,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Mobile Accessories',
     description:
       'Ultra-thin 12mm CNC-chamfered magnetic wireless power bank supporting Qi2 15W snap-on charging and 30W bidirectional USB-C fast charge.',
-    originalPrice: 79,
-    discountedPrice: 59,
+    currencyCode: 'PKR',
+    originalPrice: 21999,
+    discountedPrice: 16499,
     stock: 52,
     images: [
       '/src/assets/images/product_accessories_charger_1797408477610.jpg',
@@ -704,8 +746,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Apple iPhone',
     description:
       'Compact 6.3-inch Super Retina XDR flagship with A18 Pro silicon, 5x tetraprism telephoto camera, and studio-quality four-mic array.',
-    originalPrice: 1099,
-    discountedPrice: 999,
+    currencyCode: 'PKR',
+    originalPrice: 349999,
+    discountedPrice: 319999,
     stock: 20,
     images: [
       '/src/assets/images/product_iphone_titanium_1797408476746.jpg',
@@ -736,8 +779,9 @@ export const DEFAULT_PRODUCTS: Product[] = [
     category: 'Smart Watches',
     description:
       'Cushion-design titanium smartwatch built with BioActive Sensor, AI energy score tracking, and 10ATM rugged endurance.',
-    originalPrice: 649,
-    discountedPrice: 579,
+    currencyCode: 'PKR',
+    originalPrice: 189999,
+    discountedPrice: 169999,
     stock: 13,
     images: [
       '/src/assets/images/product_smartwatch_gold_1797408476579.jpg',
@@ -788,7 +832,7 @@ export const DEFAULT_REVIEWS: Review[] = [
     userId: 'verified-buyer-3',
     authorName: 'Omar Farooq',
     rating: 5,
-    comment: 'Genuine flagship timepiece with international warranty verification right out of the box. Ghani Online Shop is my go-to store.',
+    comment: 'Genuine flagship timepiece with international warranty verification right out of the box. GHANI-ONLINE STORE is my go-to store.',
     isPublished: true,
   },
 ];

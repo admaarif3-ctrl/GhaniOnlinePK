@@ -6,10 +6,15 @@
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "nameUr": { "type": "string", "maxLength": 180 },
+        "nameAr": { "type": "string", "maxLength": 180 },
         "modelNumber": { "type": "string", "maxLength": 80 },
         "brand": { "type": "string", "minLength": 1, "maxLength": 60 },
         "category": { "type": "string", "minLength": 2, "maxLength": 60 },
         "description": { "type": "string", "minLength": 5, "maxLength": 3000 },
+        "descriptionUr": { "type": "string", "maxLength": 3000 },
+        "descriptionAr": { "type": "string", "maxLength": 3000 },
+        "currencyCode": { "type": "string", "maxLength": 8 },
         "purchasePrice": { "type": "number" },
         "originalPrice": { "type": "number" },
         "discountedPrice": { "type": "number" },
@@ -100,6 +105,7 @@
         "favorites": { "type": "array" },
         "role": { "type": "string", "enum": ["customer"] },
         "isBlocked": { "type": "boolean" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "ur", "ar"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -150,7 +156,15 @@
         "city": { "type": "string", "minLength": 2, "maxLength": 80 },
         "address": { "type": "string", "minLength": 5, "maxLength": 350 },
         "orderNotes": { "type": "string", "maxLength": 500 },
-        "paymentMethod": { "type": "string", "enum": ["Cash on Delivery", "Bank Transfer", "Online Card Payment"] },
+        "paymentMethod": { "type": "string", "enum": ["Cash on Delivery", "Bank Transfer", "Debit Card", "Credit Card", "Apple Pay", "Online Card Payment"] },
+        "currencyCode": { "type": "string", "maxLength": 8 },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "failed", "refunded"] },
+        "refundStatus": { "type": "string", "enum": ["none", "pending", "refunded", "failed"] },
+        "transactionRef": { "type": "string", "maxLength": 120 },
+        "gatewayProvider": { "type": "string", "maxLength": 60 },
+        "paymentBrand": { "type": "string", "maxLength": 60 },
+        "cardLast4": { "type": "string", "maxLength": 8 },
+        "refundedAmount": { "type": "number" },
         "items": { "type": "array" },
         "subtotal": { "type": "number" },
         "discountAmount": { "type": "number" },
@@ -286,6 +300,7 @@
         "bankAccountDetails": { "type": "string", "maxLength": 500 },
         "announcementText": { "type": "string", "maxLength": 160 },
         "currencySymbol": { "type": "string", "minLength": 1, "maxLength": 8 },
+        "currencyCode": { "type": "string", "maxLength": 8 },
         "storeName": { "type": "string", "maxLength": 80 },
         "logoUrl": { "type": "string", "maxLength": 1000 },
         "primaryColor": { "type": "string", "maxLength": 20 },
@@ -316,6 +331,30 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["whatsappNumber", "standardDeliveryFee", "freeDeliveryThreshold", "bankAccountDetails", "announcementText", "currencySymbol", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Payment and refund ledger entry associated with a customer order.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNumber": { "type": "string", "minLength": 5, "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
+        "amount": { "type": "number" },
+        "currencyCode": { "type": "string", "minLength": 1, "maxLength": 8 },
+        "paymentMethod": { "type": "string", "enum": ["Cash on Delivery", "Bank Transfer", "Debit Card", "Credit Card", "Apple Pay", "Online Card Payment"] },
+        "gatewayProvider": { "type": "string", "maxLength": 60 },
+        "transactionRef": { "type": "string", "maxLength": 120 },
+        "paymentBrand": { "type": "string", "maxLength": 60 },
+        "cardLast4": { "type": "string", "maxLength": 8 },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "failed", "refunded"] },
+        "refundStatus": { "type": "string", "enum": ["none", "pending", "refunded", "failed"] },
+        "refundedAmount": { "type": "number" },
+        "refundRef": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orderId", "orderNumber", "amount", "currencyCode", "paymentMethod", "gatewayProvider", "transactionRef", "paymentStatus", "refundStatus", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -374,6 +413,10 @@
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/StoreSettings" },
       "description": "Storefront configuration settings."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Payment and refund ledger entries isolated to order owner and admins."
     }
   }
 }

@@ -29,7 +29,17 @@ service cloud.firestore {
     }
 
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        (
+          ('firebase' in request.auth.token) &&
+          ('sign_in_provider' in request.auth.token.firebase) &&
+          request.auth.token.firebase.sign_in_provider == 'google.com' &&
+          ('email' in request.auth.token) &&
+          request.auth.token.email is string &&
+          request.auth.token.email.size() >= 3
+        )
+      );
     }
 
     function isOwner(uid) {
@@ -39,6 +49,7 @@ service cloud.firestore {
     function isBootstrappedSuperAdmin() {
       return isVerified() &&
         ('email' in request.auth.token) &&
+        request.auth.token.email is string &&
         request.auth.token.email.lower() == 'admaarif3@gmail.com';
     }
 
@@ -102,19 +113,25 @@ service cloud.firestore {
         'trending', 'specialOffer', 'isActive', 'createdAt', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
-        'name', 'modelNumber', 'brand', 'category', 'description',
+        'name', 'nameUr', 'nameAr', 'modelNumber', 'brand', 'category',
+        'description', 'descriptionUr', 'descriptionAr', 'currencyCode',
         'purchasePrice', 'originalPrice', 'discountedPrice',
         'stock', 'images', 'specifications', 'colors', 'ramOptions', 'storageOptions',
         'rating', 'reviewCount', 'featured', 'bestSeller', 'newArrival',
         'trending', 'specialOffer', 'isActive', 'createdAt', 'updatedAt'
       ]) &&
       data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+      (!('nameUr' in data) || (data.nameUr is string && data.nameUr.size() <= 180)) &&
+      (!('nameAr' in data) || (data.nameAr is string && data.nameAr.size() <= 180)) &&
       (!('modelNumber' in data) || (data.modelNumber is string && data.modelNumber.size() <= 80)) &&
       data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 60 &&
       data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
       data.description is string && data.description.size() >= 5 && data.description.size() <= 3000 &&
-      (!('purchasePrice' in data) || (data.purchasePrice is number && data.purchasePrice >= 0 && data.purchasePrice <= 1000000)) &&
-      data.originalPrice is number && data.originalPrice > 0 && data.originalPrice <= 1000000 &&
+      (!('descriptionUr' in data) || (data.descriptionUr is string && data.descriptionUr.size() <= 3000)) &&
+      (!('descriptionAr' in data) || (data.descriptionAr is string && data.descriptionAr.size() <= 3000)) &&
+      (!('currencyCode' in data) || (data.currencyCode is string && data.currencyCode.size() <= 8)) &&
+      (!('purchasePrice' in data) || (data.purchasePrice is number && data.purchasePrice >= 0 && data.purchasePrice <= 50000000)) &&
+      data.originalPrice is number && data.originalPrice > 0 && data.originalPrice <= 50000000 &&
       data.discountedPrice is number && data.discountedPrice >= 0 && data.discountedPrice <= data.originalPrice &&
       data.stock is number && data.stock >= 0 && data.stock <= 1000000 &&
       data.images is list && data.images.size() >= 1 && data.images.size() <= 8 &&
@@ -168,7 +185,7 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'uid', 'displayName', 'email', 'phone', 'country', 'city', 'address',
-        'savedAddresses', 'favorites', 'role', 'isBlocked', 'createdAt', 'updatedAt'
+        'savedAddresses', 'favorites', 'role', 'isBlocked', 'preferredLanguage', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.uid) &&
       data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
@@ -183,6 +200,7 @@ service cloud.firestore {
       (data.favorites.size() == 0 || (data.favorites[0] is string && data.favorites[0].size() <= 128)) &&
       data.role == 'customer' &&
       (!('isBlocked' in data) || data.isBlocked is bool) &&
+      (!('preferredLanguage' in data) || data.preferredLanguage in ['en', 'ur', 'ar']) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -223,7 +241,9 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'orderNumber', 'userId', 'customerName', 'customerPhone', 'customerEmail',
-        'country', 'city', 'address', 'orderNotes', 'paymentMethod', 'items',
+        'country', 'city', 'address', 'orderNotes', 'paymentMethod', 'currencyCode',
+        'paymentStatus', 'refundStatus', 'transactionRef', 'gatewayProvider',
+        'paymentBrand', 'cardLast4', 'refundedAmount', 'items',
         'subtotal', 'discountAmount', 'couponCode', 'deliveryCharge', 'totalAmount',
         'status', 'createdAt', 'updatedAt'
       ]) &&
@@ -237,15 +257,54 @@ service cloud.firestore {
       data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
       data.address is string && data.address.size() >= 5 && data.address.size() <= 350 &&
       data.orderNotes is string && data.orderNotes.size() <= 500 &&
-      data.paymentMethod in ['Cash on Delivery', 'Bank Transfer', 'Online Card Payment'] &&
+      data.paymentMethod in ['Cash on Delivery', 'Bank Transfer', 'Debit Card', 'Credit Card', 'Apple Pay', 'Online Card Payment'] &&
+      (!('currencyCode' in data) || (data.currencyCode is string && data.currencyCode.size() <= 8)) &&
+      (!('paymentStatus' in data) || data.paymentStatus in ['pending', 'paid', 'failed', 'refunded']) &&
+      (!('refundStatus' in data) || data.refundStatus in ['none', 'pending', 'refunded', 'failed']) &&
+      (!('transactionRef' in data) || (data.transactionRef is string && data.transactionRef.size() <= 120)) &&
+      (!('gatewayProvider' in data) || (data.gatewayProvider is string && data.gatewayProvider.size() <= 60)) &&
+      (!('paymentBrand' in data) || (data.paymentBrand is string && data.paymentBrand.size() <= 60)) &&
+      (!('cardLast4' in data) || (data.cardLast4 is string && data.cardLast4.size() <= 8)) &&
+      (!('refundedAmount' in data) || (data.refundedAmount is number && data.refundedAmount >= 0 && data.refundedAmount <= 100000000)) &&
       data.items is list && data.items.size() >= 1 && data.items.size() <= 30 &&
       data.items[0] is map &&
-      data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 10000000 &&
-      data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 10000000 &&
+      data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 100000000 &&
+      data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 100000000 &&
       data.couponCode is string && data.couponCode.size() <= 40 &&
-      data.deliveryCharge is number && data.deliveryCharge >= 0 && data.deliveryCharge <= 100000 &&
-      data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000 &&
+      data.deliveryCharge is number && data.deliveryCharge >= 0 && data.deliveryCharge <= 500000 &&
+      data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000 &&
       data.status in ['New Order', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+        'userId', 'orderId', 'orderNumber', 'amount', 'currencyCode',
+        'paymentMethod', 'gatewayProvider', 'transactionRef',
+        'paymentStatus', 'refundStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'orderId', 'orderNumber', 'amount', 'currencyCode',
+        'paymentMethod', 'gatewayProvider', 'transactionRef',
+        'paymentBrand', 'cardLast4', 'paymentStatus', 'refundStatus',
+        'refundedAmount', 'refundRef', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      isValidId(data.orderId) &&
+      data.orderNumber is string && data.orderNumber.size() >= 5 && data.orderNumber.size() <= 40 &&
+      data.orderNumber.matches('^[A-Z0-9\\-]+$') &&
+      data.amount is number && data.amount >= 0 && data.amount <= 100000000 &&
+      data.currencyCode is string && data.currencyCode.size() >= 1 && data.currencyCode.size() <= 8 &&
+      data.paymentMethod in ['Cash on Delivery', 'Bank Transfer', 'Debit Card', 'Credit Card', 'Apple Pay', 'Online Card Payment'] &&
+      data.gatewayProvider is string && data.gatewayProvider.size() <= 60 &&
+      data.transactionRef is string && data.transactionRef.size() >= 1 && data.transactionRef.size() <= 120 &&
+      (!('paymentBrand' in data) || (data.paymentBrand is string && data.paymentBrand.size() <= 60)) &&
+      (!('cardLast4' in data) || (data.cardLast4 is string && data.cardLast4.size() <= 8)) &&
+      data.paymentStatus in ['pending', 'paid', 'failed', 'refunded'] &&
+      data.refundStatus in ['none', 'pending', 'refunded', 'failed'] &&
+      (!('refundedAmount' in data) || (data.refundedAmount is number && data.refundedAmount >= 0 && data.refundedAmount <= 100000000)) &&
+      (!('refundRef' in data) || (data.refundRef is string && data.refundRef.size() <= 120)) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -262,8 +321,8 @@ service cloud.firestore {
       data.code is string && data.code.size() >= 2 && data.code.size() <= 30 &&
       data.code.matches('^[A-Z0-9_\\-]+$') &&
       data.discountType in ['percentage', 'fixed'] &&
-      data.discountValue is number && data.discountValue > 0 && data.discountValue <= 100000 &&
-      data.minOrderAmount is number && data.minOrderAmount >= 0 && data.minOrderAmount <= 1000000 &&
+      data.discountValue is number && data.discountValue > 0 && data.discountValue <= 10000000 &&
+      data.minOrderAmount is number && data.minOrderAmount >= 0 && data.minOrderAmount <= 50000000 &&
       data.description is string && data.description.size() <= 200 &&
       data.isActive is bool &&
       data.createdAt is timestamp &&
@@ -345,7 +404,7 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'whatsappNumber', 'standardDeliveryFee', 'freeDeliveryThreshold',
-        'bankAccountDetails', 'announcementText', 'currencySymbol',
+        'bankAccountDetails', 'announcementText', 'currencySymbol', 'currencyCode',
         'storeName', 'logoUrl', 'primaryColor', 'accentColor', 'backgroundColor',
         'fontFamily', 'navConfig',
         'heroEyebrow', 'heroTitle', 'heroSubtitle', 'heroImage', 'heroSlides',
@@ -356,11 +415,12 @@ service cloud.firestore {
         'maintenanceMode', 'maintenanceMessage', 'updatedAt'
       ]) &&
       data.whatsappNumber is string && data.whatsappNumber.size() >= 5 && data.whatsappNumber.size() <= 30 &&
-      data.standardDeliveryFee is number && data.standardDeliveryFee >= 0 && data.standardDeliveryFee <= 10000 &&
-      data.freeDeliveryThreshold is number && data.freeDeliveryThreshold >= 0 && data.freeDeliveryThreshold <= 100000 &&
+      data.standardDeliveryFee is number && data.standardDeliveryFee >= 0 && data.standardDeliveryFee <= 100000 &&
+      data.freeDeliveryThreshold is number && data.freeDeliveryThreshold >= 0 && data.freeDeliveryThreshold <= 10000000 &&
       data.bankAccountDetails is string && data.bankAccountDetails.size() <= 500 &&
       data.announcementText is string && data.announcementText.size() <= 160 &&
       data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 8 &&
+      (!('currencyCode' in data) || (data.currencyCode is string && data.currencyCode.size() <= 8)) &&
       (!('storeName' in data) || (data.storeName is string && data.storeName.size() <= 80)) &&
       (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 1000)) &&
       (!('primaryColor' in data) || (data.primaryColor is string && data.primaryColor.size() <= 20)) &&
@@ -383,7 +443,7 @@ service cloud.firestore {
       (!('whatsappEnabled' in data) || data.whatsappEnabled is bool) &&
       (!('whatsappMessage' in data) || (data.whatsappMessage is string && data.whatsappMessage.size() <= 300)) &&
       (!('socialLinks' in data) || (data.socialLinks is map && data.socialLinks.size() <= 10)) &&
-      (!('paymentConfig' in data) || (data.paymentConfig is map && data.paymentConfig.size() <= 12)) &&
+      (!('paymentConfig' in data) || (data.paymentConfig is map && data.paymentConfig.size() <= 20)) &&
       (!('deliveryAreas' in data) || (data.deliveryAreas is list && data.deliveryAreas.size() <= 25 && (data.deliveryAreas.size() == 0 || data.deliveryAreas[0] is map))) &&
       (!('estimatedDeliveryTime' in data) || (data.estimatedDeliveryTime is string && data.estimatedDeliveryTime.size() <= 80)) &&
       (!('maintenanceMode' in data) || data.maintenanceMode is bool) &&
@@ -441,7 +501,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'displayName', 'phone', 'country', 'city', 'address', 'savedAddresses', 'favorites', 'updatedAt'
+            'displayName', 'phone', 'country', 'city', 'address', 'savedAddresses', 'favorites', 'preferredLanguage', 'updatedAt'
           ])
         )
       );
@@ -487,7 +547,15 @@ service cloud.firestore {
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAnyAdmin());
       allow create: if isVerified() && isNotBlockedCustomer() && isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().userId == request.auth.uid &&
-        incoming().status == 'New Order' &&
+        (
+          (incoming().status == 'New Order' && incoming().get('paymentStatus', 'pending') == 'pending') ||
+          (incoming().paymentMethod in ['Debit Card', 'Credit Card', 'Apple Pay'] &&
+            incoming().status == 'Confirmed' &&
+            incoming().get('paymentStatus', 'pending') == 'paid' &&
+            'transactionRef' in incoming() &&
+            incoming().transactionRef is string &&
+            incoming().transactionRef.size() >= 3)
+        ) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerified() && isValidId(orderId) && isValidOrder(incoming()) && (
@@ -508,6 +576,23 @@ service cloud.firestore {
         )
       );
       allow delete: if isSuperAdmin() && isValidId(orderId);
+    }
+
+    // Transactions Ledger Collection (Payment & refund tracking)
+    match /transactions/{transactionId} {
+      allow get: if isSignedIn() && isValidId(transactionId) && (existing().userId == request.auth.uid || isAnyAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAnyAdmin());
+      allow create: if isVerified() && isNotBlockedCustomer() && isValidId(transactionId) && isValidTransaction(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId)) || exists(/databases/$(database)/documents/orders/$(incoming().orderId)));
+      allow update: if isVerified() && canManageOrders() && isValidId(transactionId) && isValidTransaction(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().orderId == existing().orderId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(transactionId);
     }
 
     // Coupons Collection

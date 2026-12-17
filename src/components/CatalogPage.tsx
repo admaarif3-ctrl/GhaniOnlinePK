@@ -4,10 +4,20 @@ import { useStore } from '../context/StoreContext';
 import { ProductCard } from './ProductCard';
 
 export function CatalogPage() {
-  const { products, categories, filters, setFilters, formatPrice, settings } = useStore();
+  const {
+    products,
+    categories,
+    filters,
+    setFilters,
+    formatPrice,
+    settings,
+    t,
+    tCategory,
+    getLocalizedProduct,
+  } = useStore();
   const catalogCeiling = useMemo(() => {
     const highest = products.reduce((max, p) => Math.max(max, p.discountedPrice), 0);
-    return Math.max(2000, Math.ceil(highest / 100) * 100);
+    return Math.max(10000, Math.ceil(highest / 5000) * 5000);
   }, [products]);
   const [maxPriceOverride, setMaxPriceOverride] = useState<number | null>(null);
   const maxPrice = maxPriceOverride !== null ? Math.min(maxPriceOverride, catalogCeiling) : catalogCeiling;
@@ -27,7 +37,8 @@ export function CatalogPage() {
       if (filters.inStockOnly && p.stock <= 0) return false;
       if (p.discountedPrice > maxPrice) return false;
       if (q) {
-        const hay = `${p.name} ${p.brand} ${p.category} ${p.description} ${Object.values(p.specifications).join(' ')}`.toLowerCase();
+        const loc = getLocalizedProduct(p);
+        const hay = `${p.name} ${loc.name} ${p.brand} ${p.category} ${p.description} ${loc.description} ${Object.values(p.specifications).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -46,8 +57,8 @@ export function CatalogPage() {
         break;
       case 'discount':
         sorted.sort((a, b) => {
-          const da = (a.originalPrice - a.discountedPrice) / a.originalPrice;
-          const db = (b.originalPrice - b.discountedPrice) / b.originalPrice;
+          const da = (a.originalPrice - a.discountedPrice) / Math.max(1, a.originalPrice);
+          const db = (b.originalPrice - b.discountedPrice) / Math.max(1, b.originalPrice);
           return db - da;
         });
         break;
@@ -56,7 +67,7 @@ export function CatalogPage() {
         break;
     }
     return sorted;
-  }, [products, filters, maxPrice]);
+  }, [products, filters, maxPrice, getLocalizedProduct]);
 
   const resetAll = () => {
     setFilters({
@@ -74,50 +85,50 @@ export function CatalogPage() {
     <div className="space-y-6">
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-[#111113]">
-            Categories
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-[#09090B]">
+            {t('category')}
           </h3>
           <button
             type="button"
             onClick={resetAll}
-            className="text-xs text-[#9E7D38] hover:text-[#111113] inline-flex items-center gap-1 cursor-pointer"
+            className="text-xs text-[#DC2626] hover:text-[#09090B] inline-flex items-center gap-1 cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" />
-            Reset
+            {t('clearFilters')}
           </button>
         </div>
         <div className="space-y-1">
           <button
             type="button"
             onClick={() => setFilters((f) => ({ ...f, category: 'All' }))}
-            className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors cursor-pointer ${
+            className={`w-full text-start px-3 py-2 rounded-lg text-sm transition-colors cursor-pointer ${
               filters.category === 'All'
-                ? 'bg-[#111113] text-white font-medium'
-                : 'text-[#52525B] hover:bg-[#F4F3EF]'
+                ? 'bg-[#09090B] text-white font-medium'
+                : 'text-[#52525B] hover:bg-[#F4F4F5]'
             }`}
           >
-            All Categories
+            {t('allProducts')}
           </button>
           {categories.map((cat) => (
             <button
               key={cat.id}
               type="button"
               onClick={() => setFilters((f) => ({ ...f, category: cat.name }))}
-              className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors cursor-pointer ${
+              className={`w-full text-start px-3 py-2 rounded-lg text-sm transition-colors cursor-pointer ${
                 filters.category === cat.name
-                  ? 'bg-[#111113] text-white font-medium'
-                  : 'text-[#52525B] hover:bg-[#F4F3EF]'
+                  ? 'bg-[#09090B] text-white font-medium'
+                  : 'text-[#52525B] hover:bg-[#F4F4F5]'
               }`}
             >
-              {cat.name}
+              {tCategory(cat.name)}
             </button>
           ))}
         </div>
       </div>
 
-      <div className="pt-5 border-t border-[#E7E5DF]">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-[#111113] mb-3">
-          Brand
+      <div className="pt-5 border-t border-[#E4E4E7]">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-[#09090B] mb-3">
+          {t('brand')}
         </h3>
         <div className="flex flex-wrap gap-1.5">
           {brands.map((b) => (
@@ -127,22 +138,22 @@ export function CatalogPage() {
               onClick={() => setFilters((f) => ({ ...f, brand: b }))}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                 filters.brand === b
-                  ? 'bg-[#111113] text-white border-[#111113]'
-                  : 'bg-white text-[#52525B] border-[#E7E5DF] hover:border-[#111113]'
+                  ? 'bg-[#09090B] text-white border-[#09090B]'
+                  : 'bg-white text-[#52525B] border-[#E4E4E7] hover:border-[#09090B]'
               }`}
             >
-              {b}
+              {b === 'All' ? tCategory('All') : b}
             </button>
           ))}
         </div>
       </div>
 
-      <div className="pt-5 border-t border-[#E7E5DF]">
+      <div className="pt-5 border-t border-[#E4E4E7]">
         <div className="flex items-center justify-between mb-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-[#111113]">
-            Max Price
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-[#09090B]">
+            PKR
           </h3>
-          <span className="text-xs font-semibold text-[#111113] tabular-nums">
+          <span className="text-xs font-semibold text-[#09090B] tabular-nums ltr-price">
             {formatPrice(maxPrice)}
           </span>
         </div>
@@ -150,22 +161,22 @@ export function CatalogPage() {
           type="range"
           min={0}
           max={catalogCeiling}
-          step={Math.max(25, Math.round(catalogCeiling / 80))}
+          step={Math.max(500, Math.round(catalogCeiling / 80))}
           value={maxPrice}
           onChange={(e) => setMaxPriceOverride(Number(e.target.value))}
-          className="w-full accent-[#C69C46] cursor-pointer"
+          className="w-full accent-[#DC2626] cursor-pointer"
         />
       </div>
 
-      <div className="pt-5 border-t border-[#E7E5DF]">
-        <label className="flex items-center gap-2.5 text-sm text-[#111113] cursor-pointer">
+      <div className="pt-5 border-t border-[#E4E4E7]">
+        <label className="flex items-center gap-2.5 text-sm text-[#09090B] cursor-pointer">
           <input
             type="checkbox"
             checked={filters.inStockOnly}
             onChange={(e) => setFilters((f) => ({ ...f, inStockOnly: e.target.checked }))}
-            className="rounded accent-[#C69C46]"
+            className="rounded accent-[#DC2626]"
           />
-          In stock only
+          {t('inStock')}
         </label>
       </div>
     </div>
@@ -174,35 +185,35 @@ export function CatalogPage() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
       {/* Header & Search Controls */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-8 border-b border-[#E7E5DF] mb-8">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-8 border-b border-[#E4E4E7] mb-8">
         <div>
-          <p className="text-xs uppercase tracking-widest text-[#9E7D38] font-medium mb-1">
-            {settings.storeName} Catalog
+          <p className="text-xs uppercase tracking-widest text-[#DC2626] font-medium mb-1">
+            {settings.storeName} · {t('currencyPkrNotice')}
           </p>
-          <h1 className="font-display text-3xl font-semibold text-[#111113]">
-            {filters.category === 'All' ? 'All Smartphones & Electronics' : filters.category}
+          <h1 className="font-display text-3xl font-semibold text-[#09090B]">
+            {filters.category === 'All' ? t('allProducts') : tCategory(filters.category)}
           </h1>
           <p className="text-sm text-[#71717A] mt-1 tabular-nums">
-            Showing {filteredProducts.length} {filteredProducts.length === 1 ? 'device' : 'devices'}
+            {filteredProducts.length}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative flex-1 sm:w-72">
-            <Search className="w-4 h-4 text-[#71717A] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#71717A] absolute start-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={filters.search}
               onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
-              placeholder="Search models, specs, brands..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-white border border-[#E7E5DF] text-sm text-[#111113] focus:outline-none focus:border-[#111113]"
+              placeholder={t('searchPlaceholder')}
+              className="w-full ps-10 pe-4 py-2.5 rounded-lg bg-white border border-[#E4E4E7] text-sm text-[#09090B] focus:outline-none focus:border-[#09090B]"
             />
           </div>
 
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="w-4 h-4 text-[#71717A]" />
             <select
-              aria-label="Sort products"
+              aria-label={t('sortBy')}
               value={filters.sortBy}
               onChange={(e) =>
                 setFilters((f) => ({
@@ -210,48 +221,45 @@ export function CatalogPage() {
                   sortBy: e.target.value as typeof filters.sortBy,
                 }))
               }
-              className="px-3.5 py-2.5 rounded-lg bg-white border border-[#E7E5DF] text-sm text-[#111113] focus:outline-none focus:border-[#111113] cursor-pointer"
+              className="px-3.5 py-2.5 rounded-lg bg-white border border-[#E4E4E7] text-sm text-[#09090B] focus:outline-none focus:border-[#09090B] cursor-pointer"
             >
-              <option value="featured">Featured</option>
-              <option value="price-asc">Price: Low to High</option>
-              <option value="price-desc">Price: High to Low</option>
-              <option value="rating">Customer Rating</option>
-              <option value="discount">Biggest Savings</option>
+              <option value="featured">{t('featuredSort')}</option>
+              <option value="price-asc">{t('priceLowHigh')}</option>
+              <option value="price-desc">{t('priceHighLow')}</option>
+              <option value="rating">{t('topRated')}</option>
+              <option value="discount">{t('limitedOffers')}</option>
             </select>
           </div>
 
           <button
             type="button"
             onClick={() => setMobileFiltersOpen(true)}
-            className="lg:hidden inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#111113] text-white text-sm font-medium cursor-pointer"
+            className="lg:hidden inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#09090B] text-white text-sm font-medium cursor-pointer"
           >
             <Filter className="w-4 h-4" />
-            Filters
+            {t('filters')}
           </button>
         </div>
       </div>
 
       {/* Main Split Layout */}
       <div className="grid lg:grid-cols-12 gap-8 items-start">
-        <aside className="hidden lg:block lg:col-span-3 bg-white border border-[#E7E5DF] rounded-2xl p-6 sticky top-24">
+        <aside className="hidden lg:block lg:col-span-3 bg-white border border-[#E4E4E7] rounded-2xl p-6 sticky top-24">
           {filterPanel}
         </aside>
 
         <div className="lg:col-span-9">
           {filteredProducts.length === 0 ? (
-            <div className="bg-white border border-[#E7E5DF] rounded-2xl p-12 text-center">
-              <p className="font-display text-xl font-semibold text-[#111113] mb-2">
-                No matching products found
-              </p>
-              <p className="text-sm text-[#71717A] mb-6">
-                Try clearing your filters or searching a different brand or category.
+            <div className="bg-white border border-[#E4E4E7] rounded-2xl p-12 text-center">
+              <p className="font-display text-xl font-semibold text-[#09090B] mb-2">
+                {t('noProductsMatch')}
               </p>
               <button
                 type="button"
                 onClick={resetAll}
-                className="px-5 py-2.5 rounded-lg bg-[#111113] text-white text-sm font-medium hover:bg-[#27272A] cursor-pointer"
+                className="mt-4 px-5 py-2.5 rounded-lg bg-[#09090B] text-white text-sm font-medium hover:bg-[#DC2626] transition-colors cursor-pointer"
               >
-                Reset All Filters
+                {t('clearFilters')}
               </button>
             </div>
           ) : (
@@ -268,12 +276,12 @@ export function CatalogPage() {
       {mobileFiltersOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex justify-end lg:hidden">
           <div className="bg-white w-80 max-w-full h-full p-6 overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 mb-5 border-b border-[#E7E5DF]">
-              <h2 className="font-display text-lg font-semibold">Filters</h2>
+            <div className="flex items-center justify-between pb-4 mb-5 border-b border-[#E4E4E7]">
+              <h2 className="font-display text-lg font-semibold">{t('filters')}</h2>
               <button
                 type="button"
                 onClick={() => setMobileFiltersOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-[#F4F3EF]"
+                className="p-1.5 rounded-lg hover:bg-[#F4F4F5]"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -282,9 +290,9 @@ export function CatalogPage() {
             <button
               type="button"
               onClick={() => setMobileFiltersOpen(false)}
-              className="mt-6 w-full py-3 rounded-lg bg-[#111113] text-white text-sm font-semibold"
+              className="mt-6 w-full py-3 rounded-lg bg-[#09090B] text-white text-sm font-semibold"
             >
-              Show {filteredProducts.length} Results
+              {t('viewAll')} ({filteredProducts.length})
             </button>
           </div>
         </div>

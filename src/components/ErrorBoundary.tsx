@@ -39,12 +39,12 @@ export class ErrorBoundary extends React.Component<
       }
 
       return (
-        <div className="min-h-screen bg-[#FAFAFA] flex items-center justify-center p-6">
-          <div className="max-w-lg w-full bg-white border border-[#E7E5DF] rounded-2xl p-8 text-center shadow-sm">
-            <div className="w-12 h-12 rounded-full bg-amber-50 border border-amber-200 text-[#B89246] flex items-center justify-center mx-auto mb-5">
+        <div className="min-h-screen bg-[#FFFFFF] flex items-center justify-center p-6">
+          <div className="max-w-lg w-full bg-white border border-[#E4E4E7] rounded-2xl p-8 text-center shadow-sm">
+            <div className="w-12 h-12 rounded-full bg-red-50 border border-red-200 text-[#DC2626] flex items-center justify-center mx-auto mb-5">
               <AlertTriangle className="w-6 h-6" />
             </div>
-            <h1 className="font-display text-2xl font-semibold text-[#111113] mb-2">
+            <h1 className="font-display text-2xl font-semibold text-[#09090B] mb-2">
               Something needs attention
             </h1>
             <p className="text-sm text-[#52525B] mb-6 leading-relaxed break-words">
@@ -56,7 +56,7 @@ export class ErrorBoundary extends React.Component<
                 this.setState({ hasError: false, message: '' });
                 window.location.reload();
               }}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#111113] text-white text-sm font-medium hover:bg-[#27272A] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#09090B] text-white text-sm font-medium hover:bg-[#DC2626] transition-colors cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
               Reload Storefront

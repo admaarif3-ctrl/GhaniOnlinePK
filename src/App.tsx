@@ -13,22 +13,23 @@ import { CartDrawer } from './components/CartDrawer';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { WhatsAppFloat } from './components/WhatsAppFloat';
 import { Footer } from './components/Footer';
+import { OfficialLogoMark } from './components/ProductVisual';
 
 function ToastStack() {
   const { toasts, dismissToast } = useStore();
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-20 right-5 z-50 flex flex-col gap-2 max-w-sm">
+    <div className="fixed bottom-20 end-5 z-50 flex flex-col gap-2 max-w-sm">
       {toasts.map((toast) => (
         <div
           key={toast.id}
           className={`px-4 py-3 rounded-xl shadow-lg border text-xs font-medium flex items-center justify-between gap-3 animate-settle ${
             toast.type === 'error'
-              ? 'bg-red-950 text-red-100 border-red-800'
+              ? 'bg-[#DC2626] text-white border-[#B91C1C]'
               : toast.type === 'info'
               ? 'bg-[#18181B] text-zinc-100 border-zinc-700'
-              : 'bg-[#111113] text-white border-[#C69C46]/50'
+              : 'bg-[#09090B] text-white border-[#DC2626]/60'
           }`}
         >
           <span>{toast.text}</span>
@@ -47,12 +48,12 @@ function ToastStack() {
 }
 
 function StorefrontShell() {
-  const { view, setView, settings, isAdmin } = useStore();
+  const { view, setView, settings, isAdmin, isRtl, t } = useStore();
 
   // Dynamic document title synchronization
   React.useEffect(() => {
     if (settings.storeName) {
-      document.title = `${settings.storeName} — Luxury Smartphones & Electronics`;
+      document.title = `${settings.storeName} — All iPhone, Android Phones, Accessories & Luxury Watches`;
     }
   }, [settings.storeName]);
 
@@ -91,17 +92,17 @@ function StorefrontShell() {
   if (showMaintenanceWall) {
     return (
       <div
-        style={{ ...fontPresetVars, backgroundColor: settings.primaryColor || '#0B0B0D' }}
+        dir={isRtl ? 'rtl' : 'ltr'}
+        style={{ ...fontPresetVars, backgroundColor: settings.primaryColor || '#09090B' }}
         className="min-h-screen flex items-center justify-center px-4 text-white"
       >
         <div className="max-w-lg w-full rounded-2xl border border-white/15 bg-white/5 p-8 sm:p-10 text-center space-y-5">
-          <div className="w-14 h-14 rounded-full bg-[#C69C46]/20 border border-[#C69C46]/40 text-[#DFBE6F] flex items-center justify-center mx-auto">
-            <Wrench className="w-6 h-6" />
+          <OfficialLogoMark sizeClass="w-24 h-24 sm:w-28 sm:h-28" className="mx-auto" />
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#DC2626]/20 border border-[#DC2626]/40 text-[#F87171] text-xs font-semibold">
+            <Wrench className="w-3.5 h-3.5" />
+            <span>{settings.storeName || 'GHANI-ONLINE STORE'}</span>
           </div>
-          <p className="text-xs uppercase tracking-[0.2em] text-[#DFBE6F] font-semibold">
-            {settings.storeName || 'Ghani Online Shop'}
-          </p>
-          <h1 className="font-display text-3xl font-semibold">Scheduled Maintenance</h1>
+          <h1 className="font-display text-3xl font-semibold">{t('maintenanceActiveTitle')}</h1>
           <p className="text-sm text-zinc-300 leading-relaxed">
             {settings.maintenanceMessage ||
               'We are upgrading our catalog and storefront experience. Please check back shortly.'}
@@ -114,7 +115,7 @@ function StorefrontShell() {
                 rel="noopener noreferrer"
                 className="px-4 py-2.5 rounded-lg bg-[#16A34A] text-white text-xs font-semibold"
               >
-                WhatsApp Concierge
+                WhatsApp
               </a>
             )}
             <button
@@ -122,8 +123,8 @@ function StorefrontShell() {
               onClick={() => setView('admin')}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-white/20 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#DFBE6F]" />
-              Admin Sign-In
+              <ShieldCheck className="w-3.5 h-3.5 text-[#EF4444]" />
+              {t('admin')}
             </button>
           </div>
         </div>
@@ -134,11 +135,12 @@ function StorefrontShell() {
 
   return (
     <div
+      dir={isRtl ? 'rtl' : 'ltr'}
       style={{
         ...fontPresetVars,
-        backgroundColor: settings.backgroundColor || '#FAFAFA',
+        backgroundColor: settings.backgroundColor || '#FFFFFF',
       }}
-      className="min-h-screen flex flex-col text-[#111113]"
+      className="min-h-screen flex flex-col text-[#09090B]"
     >
       <Navbar />
       <main className="flex-1">

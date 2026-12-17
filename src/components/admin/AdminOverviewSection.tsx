@@ -11,6 +11,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useStore, type AdminModuleKey } from '../../context/StoreContext';
+import { formatSafeEmail, formatSafeIdentityName } from '../../lib/firebase';
 import type { OrderStatus } from '../../types';
 
 const ORDER_STATUSES: OrderStatus[] = [
@@ -55,7 +56,9 @@ export function AdminOverviewSection({
       .filter((o) => o.paymentMethod === 'Bank Transfer')
       .reduce((s, o) => s + o.totalAmount, 0);
     const cardRevenue = validOrders
-      .filter((o) => o.paymentMethod === 'Online Card Payment')
+      .filter((o) =>
+        ['Online Card Payment', 'Debit Card', 'Credit Card', 'Apple Pay'].includes(o.paymentMethod)
+      )
       .reduce((s, o) => s + o.totalAmount, 0);
     const lowStockProducts = allProductsForAdmin.filter((p) => p.stock <= 5);
     return {
@@ -107,9 +110,9 @@ export function AdminOverviewSection({
   return (
     <div className="space-y-6">
       {/* Quick Actions Bar */}
-      <div className="bg-white border border-[#E7E5DF] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white border border-[#E4E4E7] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#9E7D38]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#DC2626]">
             Quick Control Actions
           </p>
           <p className="text-xs text-[#71717A] mt-0.5">
@@ -121,9 +124,9 @@ export function AdminOverviewSection({
             <button
               type="button"
               onClick={onQuickAddProduct}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111113] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5 text-[#DFBE6F]" />
+              <Plus className="w-3.5 h-3.5 text-[#EF4444]" />
               Add New Mobile
             </button>
           )}
@@ -131,9 +134,9 @@ export function AdminOverviewSection({
             <button
               type="button"
               onClick={() => onNavigateTab('orders')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E7E5DF] bg-[#FAFAFA] text-xs font-semibold text-[#111113] hover:border-[#C69C46] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E4E4E7] bg-[#FAFAFA] text-xs font-semibold text-[#09090B] hover:border-[#DC2626] cursor-pointer"
             >
-              <ShoppingCart className="w-3.5 h-3.5 text-[#9E7D38]" />
+              <ShoppingCart className="w-3.5 h-3.5 text-[#DC2626]" />
               Manage Orders ({metrics.pendingOrders} active)
             </button>
           )}
@@ -141,9 +144,9 @@ export function AdminOverviewSection({
             <button
               type="button"
               onClick={() => onNavigateTab('coupons')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E7E5DF] bg-[#FAFAFA] text-xs font-semibold text-[#111113] hover:border-[#C69C46] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E4E4E7] bg-[#FAFAFA] text-xs font-semibold text-[#09090B] hover:border-[#DC2626] cursor-pointer"
             >
-              <Tag className="w-3.5 h-3.5 text-[#9E7D38]" />
+              <Tag className="w-3.5 h-3.5 text-[#DC2626]" />
               Coupons ({coupons.length})
             </button>
           )}
@@ -151,7 +154,7 @@ export function AdminOverviewSection({
             <button
               type="button"
               onClick={() => onNavigateTab('customization')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E7E5DF] bg-[#FAFAFA] text-xs font-semibold text-[#111113] hover:border-[#C69C46] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E4E4E7] bg-[#FAFAFA] text-xs font-semibold text-[#09090B] hover:border-[#DC2626] cursor-pointer"
             >
               Edit Website &amp; Theme
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -162,15 +165,15 @@ export function AdminOverviewSection({
 
       {/* KPI Statistics Grid */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white border border-[#E7E5DF] rounded-2xl p-5">
+        <div className="bg-white border border-[#E4E4E7] rounded-2xl p-5">
           <div className="flex items-center justify-between">
             <p className="text-xs uppercase tracking-wider text-[#71717A]">Total Revenue</p>
-            <TrendingUp className="w-4 h-4 text-[#9E7D38]" />
+            <TrendingUp className="w-4 h-4 text-[#DC2626]" />
           </div>
-          <p className="font-display text-2xl sm:text-3xl font-semibold text-[#111113] mt-2 tabular-nums">
+          <p className="font-display text-2xl sm:text-3xl font-semibold text-[#09090B] mt-2 tabular-nums">
             {formatPrice(metrics.totalSales)}
           </p>
-          <p className="text-xs text-[#9E7D38] mt-1">
+          <p className="text-xs text-[#DC2626] mt-1">
             Avg order{' '}
             <span className="tabular-nums">
               {formatPrice(
@@ -182,12 +185,12 @@ export function AdminOverviewSection({
           </p>
         </div>
 
-        <div className="bg-white border border-[#E7E5DF] rounded-2xl p-5">
+        <div className="bg-white border border-[#E4E4E7] rounded-2xl p-5">
           <div className="flex items-center justify-between">
             <p className="text-xs uppercase tracking-wider text-[#71717A]">Total Orders</p>
-            <ShoppingCart className="w-4 h-4 text-[#9E7D38]" />
+            <ShoppingCart className="w-4 h-4 text-[#DC2626]" />
           </div>
-          <p className="font-display text-2xl sm:text-3xl font-semibold text-[#111113] mt-2 tabular-nums">
+          <p className="font-display text-2xl sm:text-3xl font-semibold text-[#09090B] mt-2 tabular-nums">
             {metrics.totalOrders}
           </p>
           <p className="text-xs text-[#52525B] mt-1 tabular-nums">
@@ -195,12 +198,12 @@ export function AdminOverviewSection({
           </p>
         </div>
 
-        <div className="bg-white border border-[#E7E5DF] rounded-2xl p-5">
+        <div className="bg-white border border-[#E4E4E7] rounded-2xl p-5">
           <div className="flex items-center justify-between">
             <p className="text-xs uppercase tracking-wider text-[#71717A]">Customers</p>
-            <Users className="w-4 h-4 text-[#9E7D38]" />
+            <Users className="w-4 h-4 text-[#DC2626]" />
           </div>
-          <p className="font-display text-2xl sm:text-3xl font-semibold text-[#111113] mt-2 tabular-nums">
+          <p className="font-display text-2xl sm:text-3xl font-semibold text-[#09090B] mt-2 tabular-nums">
             {metrics.totalCustomers}
           </p>
           <p className="text-xs text-[#52525B] mt-1 tabular-nums">
@@ -208,12 +211,12 @@ export function AdminOverviewSection({
           </p>
         </div>
 
-        <div className="bg-white border border-[#E7E5DF] rounded-2xl p-5">
+        <div className="bg-white border border-[#E4E4E7] rounded-2xl p-5">
           <div className="flex items-center justify-between">
             <p className="text-xs uppercase tracking-wider text-[#71717A]">Catalog Stock</p>
-            <Package className="w-4 h-4 text-[#9E7D38]" />
+            <Package className="w-4 h-4 text-[#DC2626]" />
           </div>
-          <p className="font-display text-2xl sm:text-3xl font-semibold text-[#111113] mt-2 tabular-nums">
+          <p className="font-display text-2xl sm:text-3xl font-semibold text-[#09090B] mt-2 tabular-nums">
             {metrics.totalProducts}
           </p>
           <p
@@ -228,15 +231,15 @@ export function AdminOverviewSection({
 
       {/* 7-Day Sales Chart + Fulfillment Breakdown */}
       <div className="grid lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 bg-white border border-[#E7E5DF] rounded-2xl p-6">
+        <div className="lg:col-span-7 bg-white border border-[#E4E4E7] rounded-2xl p-6">
           <div className="flex items-center justify-between mb-6">
             <div>
-              <h2 className="font-display text-lg font-semibold text-[#111113]">
+              <h2 className="font-display text-lg font-semibold text-[#09090B]">
                 7-Day Sales Trend
               </h2>
               <p className="text-xs text-[#71717A]">Non-cancelled order volume by day</p>
             </div>
-            <span className="text-xs font-semibold text-[#9E7D38] tabular-nums">
+            <span className="text-xs font-semibold text-[#DC2626] tabular-nums">
               {formatPrice(dailyChart.days.reduce((s, d) => s + d.total, 0))} (7d)
             </span>
           </div>
@@ -249,9 +252,9 @@ export function AdminOverviewSection({
                   <span className="text-[10px] text-[#71717A] tabular-nums">
                     {day.total > 0 ? formatPrice(day.total) : '—'}
                   </span>
-                  <div className="w-full max-w-[36px] bg-[#F4F3EF] rounded-t-lg h-28 flex items-end overflow-hidden">
+                  <div className="w-full max-w-[36px] bg-[#F4F4F5] rounded-t-lg h-28 flex items-end overflow-hidden">
                     <div
-                      className="w-full bg-[#111113] hover:bg-[#C69C46] transition-colors rounded-t-lg"
+                      className="w-full bg-[#09090B] hover:bg-[#DC2626] transition-colors rounded-t-lg"
                       style={{ height: `${heightPct}%` }}
                       title={`${day.key}: ${day.count} orders`}
                     />
@@ -262,30 +265,30 @@ export function AdminOverviewSection({
             })}
           </div>
 
-          <div className="grid sm:grid-cols-3 gap-3 mt-6 pt-5 border-t border-[#E7E5DF]">
-            <div className="p-3 rounded-xl bg-[#FAFAFA] border border-[#E7E5DF]">
+          <div className="grid sm:grid-cols-3 gap-3 mt-6 pt-5 border-t border-[#E4E4E7]">
+            <div className="p-3 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7]">
               <p className="text-[11px] uppercase tracking-wider text-[#71717A]">Cash on Delivery</p>
-              <p className="text-sm font-semibold text-[#111113] tabular-nums mt-0.5">
+              <p className="text-sm font-semibold text-[#09090B] tabular-nums ltr-price mt-0.5">
                 {formatPrice(metrics.codRevenue)}
               </p>
             </div>
-            <div className="p-3 rounded-xl bg-[#FAFAFA] border border-[#E7E5DF]">
+            <div className="p-3 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7]">
               <p className="text-[11px] uppercase tracking-wider text-[#71717A]">Bank Transfer</p>
-              <p className="text-sm font-semibold text-[#111113] tabular-nums mt-0.5">
+              <p className="text-sm font-semibold text-[#09090B] tabular-nums ltr-price mt-0.5">
                 {formatPrice(metrics.bankRevenue)}
               </p>
             </div>
-            <div className="p-3 rounded-xl bg-[#FAFAFA] border border-[#E7E5DF]">
-              <p className="text-[11px] uppercase tracking-wider text-[#71717A]">Online Card</p>
-              <p className="text-sm font-semibold text-[#111113] tabular-nums mt-0.5">
+            <div className="p-3 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7]">
+              <p className="text-[11px] uppercase tracking-wider text-[#71717A]">Cards &amp; Apple Pay</p>
+              <p className="text-sm font-semibold text-[#09090B] tabular-nums ltr-price mt-0.5">
                 {formatPrice(metrics.cardRevenue)}
               </p>
             </div>
           </div>
         </div>
 
-        <div className="lg:col-span-5 bg-white border border-[#E7E5DF] rounded-2xl p-6">
-          <h2 className="font-display text-lg font-semibold text-[#111113] mb-4">
+        <div className="lg:col-span-5 bg-white border border-[#E4E4E7] rounded-2xl p-6">
+          <h2 className="font-display text-lg font-semibold text-[#09090B] mb-4">
             Order Pipeline Breakdown
           </h2>
           <div className="space-y-3">
@@ -295,14 +298,14 @@ export function AdminOverviewSection({
               return (
                 <div key={st}>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className="font-medium text-[#111113]">{st}</span>
+                    <span className="font-medium text-[#09090B]">{st}</span>
                     <span className="text-[#71717A] tabular-nums">
                       {count} ({pct}%)
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-[#F4F3EF] overflow-hidden">
+                  <div className="h-2 rounded-full bg-[#F4F4F5] overflow-hidden">
                     <div
-                      className="h-full bg-[#C69C46] rounded-full transition-all"
+                      className="h-full bg-[#DC2626] rounded-full transition-all"
                       style={{ width: `${pct}%` }}
                     />
                   </div>
@@ -315,9 +318,9 @@ export function AdminOverviewSection({
 
       {/* Bottom Grid: Low Stock Alerts + Recent Orders + Recent Customers */}
       <div className="grid lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-4 bg-white border border-[#E7E5DF] rounded-2xl p-6">
+        <div className="lg:col-span-4 bg-white border border-[#E4E4E7] rounded-2xl p-6">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="font-display text-base font-semibold text-[#111113] flex items-center gap-2">
+            <h2 className="font-display text-base font-semibold text-[#09090B] flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-600" />
               Low Stock Alerts
             </h2>
@@ -325,7 +328,7 @@ export function AdminOverviewSection({
               <button
                 type="button"
                 onClick={() => onNavigateTab('inventory')}
-                className="text-xs font-semibold text-[#9E7D38] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#DC2626] hover:underline cursor-pointer"
               >
                 Inventory
               </button>
@@ -337,11 +340,11 @@ export function AdminOverviewSection({
               All products have healthy inventory levels.
             </div>
           ) : (
-            <div className="divide-y divide-[#F4F3EF]">
+            <div className="divide-y divide-[#F4F4F5]">
               {metrics.lowStockProducts.slice(0, 6).map((p) => (
                 <div key={p.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">
-                    <p className="font-medium text-[#111113] truncate">{p.name}</p>
+                    <p className="font-medium text-[#09090B] truncate">{p.name}</p>
                     <p className="text-[#71717A]">{p.category}</p>
                   </div>
                   <span
@@ -357,16 +360,16 @@ export function AdminOverviewSection({
           )}
         </div>
 
-        <div className="lg:col-span-4 bg-white border border-[#E7E5DF] rounded-2xl p-6">
+        <div className="lg:col-span-4 bg-white border border-[#E4E4E7] rounded-2xl p-6">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="font-display text-base font-semibold text-[#111113]">
+            <h2 className="font-display text-base font-semibold text-[#09090B]">
               Recent Orders
             </h2>
             {canAccessModule('orders') && (
               <button
                 type="button"
                 onClick={() => onNavigateTab('orders')}
-                className="text-xs font-semibold text-[#9E7D38] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#DC2626] hover:underline cursor-pointer"
               >
                 View All
               </button>
@@ -375,16 +378,16 @@ export function AdminOverviewSection({
           {orders.length === 0 ? (
             <p className="py-8 text-center text-xs text-[#71717A]">No orders placed yet.</p>
           ) : (
-            <div className="divide-y divide-[#F4F3EF]">
+            <div className="divide-y divide-[#F4F4F5]">
               {orders.slice(0, 5).map((o) => (
                 <div key={o.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">
-                    <p className="font-mono font-semibold text-[#111113]">{o.orderNumber}</p>
+                    <p className="font-mono font-semibold text-[#09090B]">{o.orderNumber}</p>
                     <p className="text-[#71717A] truncate">
                       {o.customerName} · {o.status}
                     </p>
                   </div>
-                  <span className="font-semibold text-[#111113] tabular-nums shrink-0">
+                  <span className="font-semibold text-[#09090B] tabular-nums shrink-0">
                     {formatPrice(o.totalAmount)}
                   </span>
                 </div>
@@ -393,16 +396,16 @@ export function AdminOverviewSection({
           )}
         </div>
 
-        <div className="lg:col-span-4 bg-white border border-[#E7E5DF] rounded-2xl p-6">
+        <div className="lg:col-span-4 bg-white border border-[#E4E4E7] rounded-2xl p-6">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="font-display text-base font-semibold text-[#111113]">
+            <h2 className="font-display text-base font-semibold text-[#09090B]">
               Recent Customers
             </h2>
             {canAccessModule('customers') && (
               <button
                 type="button"
                 onClick={() => onNavigateTab('customers')}
-                className="text-xs font-semibold text-[#9E7D38] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#DC2626] hover:underline cursor-pointer"
               >
                 Directory
               </button>
@@ -411,12 +414,16 @@ export function AdminOverviewSection({
           {customers.length === 0 ? (
             <p className="py-8 text-center text-xs text-[#71717A]">No registered customers yet.</p>
           ) : (
-            <div className="divide-y divide-[#F4F3EF]">
+            <div className="divide-y divide-[#F4F4F5]">
               {customers.slice(0, 5).map((c) => (
                 <div key={c.uid} className="py-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">
-                    <p className="font-medium text-[#111113] truncate">{c.displayName}</p>
-                    <p className="text-[#71717A] truncate">{c.email}</p>
+                    <p className="font-medium text-[#09090B] truncate">
+                      {formatSafeIdentityName(c.displayName, c.email, 'Ghani Owner')}
+                    </p>
+                    <p className="text-[#71717A] truncate">
+                      {formatSafeEmail(c.email, 'Protected Owner')}
+                    </p>
                   </div>
                   <span className="text-[#71717A] tabular-nums shrink-0">
                     {orders.filter((o) => o.userId === c.uid).length} orders

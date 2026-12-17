@@ -1,9 +1,10 @@
 import React from 'react';
 import { useStore } from '../context/StoreContext';
-import { BrandLogo } from './ProductVisual';
+import { formatSafeEmail } from '../lib/firebase';
+import { BrandLogo, OfficialLogoMark } from './ProductVisual';
 
 export function Footer() {
-  const { openCatalogWithFilter, openCmsPage, setView, isAdmin, categories, settings } = useStore();
+  const { openCatalogWithFilter, openCmsPage, setView, isAdmin, categories, settings, t, tCategory } = useStore();
   const socials = settings.socialLinks;
   const socialEntries = [
     { label: 'Instagram', url: socials?.instagram },
@@ -13,37 +14,40 @@ export function Footer() {
     { label: 'X', url: socials?.twitter },
   ].filter((s) => Boolean(s.url && s.url.trim()));
 
+  const safeSupportEmail = formatSafeEmail(settings.contactEmail, '');
+
   return (
     <footer
-      style={{ backgroundColor: settings.primaryColor || '#0B0B0D' }}
+      style={{ backgroundColor: settings.primaryColor || '#09090B' }}
       className="text-zinc-300 border-t border-white/10"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10 pb-12 border-b border-white/10">
-          <div>
-            <div className="mb-4">
-              <BrandLogo dark />
+          <div className="space-y-4">
+            <OfficialLogoMark sizeClass="w-24 h-24 sm:w-28 sm:h-28" />
+            <div>
+              <BrandLogo dark compact />
             </div>
-            <p className="text-sm text-zinc-400 leading-relaxed max-w-xs mb-4">
+            <p className="text-sm text-zinc-400 leading-relaxed max-w-xs">
               {settings.footerTagline ||
-                'Luxury flagship smartphones, smart watches, wireless audio, and precision charging hardware delivered with official warranty.'}
+                'GHANI-ONLINE STORE — All iPhone, Android Phones, Accessories and Luxury Watches delivered with official sealed warranty.'}
             </p>
-            {(settings.contactPhone || settings.contactEmail || settings.storeAddress) && (
+            {(settings.contactPhone || safeSupportEmail || settings.storeAddress) && (
               <div className="space-y-1 text-xs text-zinc-400">
-                {settings.contactPhone && <p>{settings.contactPhone}</p>}
-                {settings.contactEmail && <p>{settings.contactEmail}</p>}
+                {settings.contactPhone && <p className="ltr-price inline-block">{settings.contactPhone}</p>}
+                {safeSupportEmail && <p>{safeSupportEmail}</p>}
                 {settings.storeAddress && <p>{settings.storeAddress}</p>}
               </div>
             )}
             {socialEntries.length > 0 && (
-              <div className="flex flex-wrap gap-3 mt-4 text-xs">
+              <div className="flex flex-wrap gap-3 pt-1 text-xs">
                 {socialEntries.map((s) => (
                   <a
                     key={s.label}
                     href={s.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[#DFBE6F] hover:text-white transition-colors"
+                    className="text-[#F87171] hover:text-white transition-colors"
                   >
                     {s.label}
                   </a>
@@ -53,8 +57,8 @@ export function Footer() {
           </div>
 
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-widest text-[#DFBE6F] mb-4">
-              Smartphones
+            <h3 className="text-xs font-semibold uppercase tracking-widest text-[#F87171] mb-4">
+              {t('shopMobile')}
             </h3>
             <ul className="space-y-2.5 text-sm">
               {categories.slice(0, 6).map((cat) => (
@@ -62,9 +66,9 @@ export function Footer() {
                   <button
                     type="button"
                     onClick={() => openCatalogWithFilter({ category: cat.name, brand: 'All' })}
-                    className="hover:text-white transition-colors cursor-pointer"
+                    className="hover:text-white transition-colors cursor-pointer text-start"
                   >
-                    {cat.name}
+                    {tCategory(cat.name)}
                   </button>
                 </li>
               ))}
@@ -72,8 +76,8 @@ export function Footer() {
           </div>
 
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-widest text-[#DFBE6F] mb-4">
-              Audio &amp; Essentials
+            <h3 className="text-xs font-semibold uppercase tracking-widest text-[#F87171] mb-4">
+              {t('quickLinks')}
             </h3>
             <ul className="space-y-2.5 text-sm">
               {categories.slice(6, 12).map((cat) => (
@@ -81,9 +85,9 @@ export function Footer() {
                   <button
                     type="button"
                     onClick={() => openCatalogWithFilter({ category: cat.name, brand: 'All' })}
-                    className="hover:text-white transition-colors cursor-pointer"
+                    className="hover:text-white transition-colors cursor-pointer text-start"
                   >
-                    {cat.name}
+                    {tCategory(cat.name)}
                   </button>
                 </li>
               ))}
@@ -91,8 +95,8 @@ export function Footer() {
           </div>
 
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-widest text-[#DFBE6F] mb-4">
-              Information &amp; Care
+            <h3 className="text-xs font-semibold uppercase tracking-widest text-[#F87171] mb-4">
+              {t('customerSupport')}
             </h3>
             <ul className="space-y-2.5 text-sm">
               <li>
@@ -101,7 +105,7 @@ export function Footer() {
                   onClick={() => openCmsPage('about')}
                   className="hover:text-white transition-colors cursor-pointer"
                 >
-                  About Us
+                  {t('about')}
                 </button>
               </li>
               <li>
@@ -110,7 +114,7 @@ export function Footer() {
                   onClick={() => openCmsPage('contact')}
                   className="hover:text-white transition-colors cursor-pointer"
                 >
-                  Contact Us
+                  {t('contact')}
                 </button>
               </li>
               <li>
@@ -119,16 +123,7 @@ export function Footer() {
                   onClick={() => openCmsPage('privacy')}
                   className="hover:text-white transition-colors cursor-pointer"
                 >
-                  Privacy Policy
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => openCmsPage('terms')}
-                  className="hover:text-white transition-colors cursor-pointer"
-                >
-                  Terms &amp; Conditions
+                  {t('legalInfo')}
                 </button>
               </li>
               <li>
@@ -140,7 +135,7 @@ export function Footer() {
                   }}
                   className="hover:text-white transition-colors cursor-pointer"
                 >
-                  Track Your Order
+                  {t('orderHistory')}
                 </button>
               </li>
               <li>
@@ -150,7 +145,7 @@ export function Footer() {
                   rel="noopener noreferrer"
                   className="hover:text-white transition-colors"
                 >
-                  WhatsApp Support
+                  WhatsApp
                 </a>
               </li>
               <li>
@@ -160,9 +155,9 @@ export function Footer() {
                     setView('admin');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="text-[#DFBE6F] hover:text-white transition-colors cursor-pointer"
+                  className="text-[#F87171] hover:text-white transition-colors cursor-pointer"
                 >
-                  {isAdmin ? 'Super Admin Control Panel' : 'Admin Portal'}
+                  {isAdmin ? t('adminDashboardTitle') : t('admin')}
                 </button>
               </li>
             </ul>
@@ -173,9 +168,9 @@ export function Footer() {
           <p>
             {settings.footerCopyright?.trim()
               ? settings.footerCopyright
-              : `© ${new Date().getFullYear()} ${settings.storeName || 'Ghani Online Shop'}. All rights reserved.`}
+              : `© ${new Date().getFullYear()} ${settings.storeName || 'GHANI-ONLINE STORE'}. ${t('allRightsReserved')}`}
           </p>
-          <p>Official Sealed Inventory · Express Delivery · Verified Warranty</p>
+          <p>{t('currencyPkrNotice')} · {t('verifiedWarranty')}</p>
         </div>
       </div>
     </footer>

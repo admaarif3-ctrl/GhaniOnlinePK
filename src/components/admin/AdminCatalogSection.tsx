@@ -72,6 +72,8 @@ export function AdminCatalogSection({
     deleteBrand,
     deleteReview,
     formatPrice,
+    legacyNonPkrProducts,
+    isSuperAdmin,
     notify,
   } = useStore();
 
@@ -85,14 +87,18 @@ export function AdminCatalogSection({
   // Shared Product / Add Mobile Form State
   const [editingProduct, setEditingProduct] = useState<Partial<Product> | null>(null);
   const [pName, setPName] = useState('');
+  const [pNameUr, setPNameUr] = useState('');
+  const [pNameAr, setPNameAr] = useState('');
   const [pModelNumber, setPModelNumber] = useState('');
   const [pBrand, setPBrand] = useState(allBrandsForAdmin[0]?.name || 'Apple');
   const [useCustomBrand, setUseCustomBrand] = useState(false);
   const [pCategory, setPCategory] = useState(allCategoriesForAdmin[0]?.name || 'Apple iPhone');
   const [pDescription, setPDescription] = useState('');
-  const [pPurchasePrice, setPPurchasePrice] = useState('780');
-  const [pOriginalPrice, setPOriginalPrice] = useState('999');
-  const [pDiscountedPrice, setPDiscountedPrice] = useState('899');
+  const [pDescriptionUr, setPDescriptionUr] = useState('');
+  const [pDescriptionAr, setPDescriptionAr] = useState('');
+  const [pPurchasePrice, setPPurchasePrice] = useState('215000');
+  const [pOriginalPrice, setPOriginalPrice] = useState('285000');
+  const [pDiscountedPrice, setPDiscountedPrice] = useState('259000');
   const [pStock, setPStock] = useState('15');
   const [pColors, setPColors] = useState('Obsidian Black, Natural Titanium');
   const [pRam, setPRam] = useState('8GB, 12GB');
@@ -137,14 +143,18 @@ export function AdminCatalogSection({
   const resetFormToBlank = () => {
     setEditingProduct(null);
     setPName('');
+    setPNameUr('');
+    setPNameAr('');
     setPModelNumber('');
     setPBrand(allBrandsForAdmin[0]?.name || 'Apple');
     setUseCustomBrand(false);
     setPCategory(allCategoriesForAdmin[0]?.name || 'Apple iPhone');
     setPDescription('');
-    setPPurchasePrice('780');
-    setPOriginalPrice('999');
-    setPDiscountedPrice('899');
+    setPDescriptionUr('');
+    setPDescriptionAr('');
+    setPPurchasePrice('215000');
+    setPOriginalPrice('285000');
+    setPDiscountedPrice('259000');
     setPStock('15');
     setPColors('Obsidian Black, Natural Titanium');
     setPRam('8GB, 12GB');
@@ -185,6 +195,8 @@ export function AdminCatalogSection({
   const openEditProductModal = (prod: Product) => {
     setEditingProduct(prod);
     setPName(prod.name);
+    setPNameUr(prod.nameUr || '');
+    setPNameAr(prod.nameAr || '');
     setPModelNumber(prod.modelNumber || '');
     const knownBrand = allBrandsForAdmin.some(
       (b) => b.name.toLowerCase() === prod.brand.toLowerCase()
@@ -193,6 +205,8 @@ export function AdminCatalogSection({
     setPBrand(prod.brand);
     setPCategory(prod.category);
     setPDescription(prod.description);
+    setPDescriptionUr(prod.descriptionUr || '');
+    setPDescriptionAr(prod.descriptionAr || '');
     setPPurchasePrice(prod.purchasePrice !== undefined ? String(prod.purchasePrice) : '');
     setPOriginalPrice(String(prod.originalPrice));
     setPDiscountedPrice(String(prod.discountedPrice));
@@ -266,13 +280,18 @@ export function AdminCatalogSection({
     await saveProduct({
       id: editingProduct?.id,
       name: pName.trim(),
+      nameUr: pNameUr.trim() || undefined,
+      nameAr: pNameAr.trim() || undefined,
       modelNumber: pModelNumber.trim() || undefined,
       brand: pBrand.trim() || 'Apple',
       category: pCategory,
       description: pDescription.trim(),
+      descriptionUr: pDescriptionUr.trim() || undefined,
+      descriptionAr: pDescriptionAr.trim() || undefined,
       purchasePrice: parsedPurchase,
       originalPrice: parsedOriginal,
       discountedPrice: parsedDiscounted,
+      currencyCode: 'PKR',
       stock: Math.max(0, Number(pStock) || 0),
       images: pImages.length > 0 ? pImages : [STUDIO_GALLERY_IMAGES[0].url],
       specifications: cleanedSpecs,
@@ -349,7 +368,7 @@ export function AdminCatalogSection({
               value={pName}
               onChange={(e) => setPName(e.target.value)}
               placeholder="e.g. iPhone 16 Pro Max, Galaxy S25 Ultra"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
             />
           </div>
 
@@ -360,7 +379,7 @@ export function AdminCatalogSection({
               value={pModelNumber}
               onChange={(e) => setPModelNumber(e.target.value)}
               placeholder="e.g. A3296 / SM-S938B"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm font-mono"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm font-mono"
             />
           </div>
 
@@ -370,7 +389,7 @@ export function AdminCatalogSection({
               <button
                 type="button"
                 onClick={() => setUseCustomBrand((v) => !v)}
-                className="text-[11px] font-medium text-[#9E7D38] hover:underline cursor-pointer"
+                className="text-[11px] font-medium text-[#DC2626] hover:underline cursor-pointer"
               >
                 {useCustomBrand ? 'Choose Existing' : '+ Custom Brand'}
               </button>
@@ -382,13 +401,13 @@ export function AdminCatalogSection({
                 value={pBrand}
                 onChange={(e) => setPBrand(e.target.value)}
                 placeholder="Enter brand name"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
               />
             ) : (
               <select
                 value={pBrand}
                 onChange={(e) => setPBrand(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm bg-white"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm bg-white"
               >
                 {allBrandsForAdmin.map((b) => (
                   <option key={b.id} value={b.name}>
@@ -404,7 +423,7 @@ export function AdminCatalogSection({
             <select
               value={pCategory}
               onChange={(e) => setPCategory(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm bg-white"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm bg-white"
             >
               {allCategoriesForAdmin.map((c) => (
                 <option key={c.id} value={c.name}>
@@ -422,25 +441,25 @@ export function AdminCatalogSection({
               min={0}
               value={pStock}
               onChange={(e) => setPStock(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
             />
           </div>
 
-          {/* Pricing Section */}
+          {/* Pricing Section (PKR) */}
           <div>
-            <label className="block text-xs font-semibold mb-1">Purchase Price (Cost)</label>
+            <label className="block text-xs font-semibold mb-1">Purchase Price (Cost in PKR)</label>
             <input
               type="number"
               min={0}
               step="any"
               value={pPurchasePrice}
               onChange={(e) => setPPurchasePrice(e.target.value)}
-              placeholder="Wholesale / Cost"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+              placeholder="Wholesale / Cost (Rs.)"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm ltr-price"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold mb-1">Selling Price (Regular) *</label>
+            <label className="block text-xs font-semibold mb-1">Selling Price (Regular PKR) *</label>
             <input
               type="number"
               required
@@ -448,12 +467,13 @@ export function AdminCatalogSection({
               step="any"
               value={pOriginalPrice}
               onChange={(e) => setPOriginalPrice(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+              placeholder="e.g. 285000"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm ltr-price"
             />
           </div>
           <div>
             <label className="block text-xs font-semibold mb-1">
-              Discount Price (Live Price){' '}
+              Discount Price (Live PKR Price){' '}
               {discountPct > 0 && (
                 <span className="text-emerald-700 font-semibold">(-{discountPct}%)</span>
               )}
@@ -465,12 +485,13 @@ export function AdminCatalogSection({
               step="any"
               value={pDiscountedPrice}
               onChange={(e) => setPDiscountedPrice(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+              placeholder="e.g. 259000"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm ltr-price"
             />
             {margin !== null && (
               <p className="text-[11px] text-[#71717A] mt-1">
                 Est. profit per unit:{' '}
-                <span className={margin >= 0 ? 'text-emerald-700 font-semibold' : 'text-red-600 font-semibold'}>
+                <span className={`${margin >= 0 ? 'text-emerald-700 font-semibold' : 'text-red-600 font-semibold'} ltr-price`}>
                   {formatPrice(margin)}
                 </span>
               </p>
@@ -478,7 +499,7 @@ export function AdminCatalogSection({
           </div>
 
           <div className="sm:col-span-2 lg:col-span-3">
-            <label className="block text-xs font-semibold mb-1">Description *</label>
+            <label className="block text-xs font-semibold mb-1">Description (English) *</label>
             <textarea
               required
               minLength={5}
@@ -486,13 +507,66 @@ export function AdminCatalogSection({
               value={pDescription}
               onChange={(e) => setPDescription(e.target.value)}
               placeholder="Highlight key flagship features, camera system, processor, and warranty details..."
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
             />
+          </div>
+
+          {/* Optional Urdu & Arabic Product Translations */}
+          <div className="sm:col-span-2 lg:col-span-3 p-4 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] space-y-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#DC2626]">
+              Urdu &amp; Arabic Product Translations (Optional)
+            </p>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium mb-1">Urdu Product Name</label>
+                <input
+                  type="text"
+                  dir="rtl"
+                  value={pNameUr}
+                  onChange={(e) => setPNameUr(e.target.value)}
+                  placeholder="اردو میں پروڈکٹ کا نام (اختیاری)"
+                  className="w-full px-3 py-2 rounded-lg bg-white border border-[#E4E4E7] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium mb-1">Arabic Product Name</label>
+                <input
+                  type="text"
+                  dir="rtl"
+                  value={pNameAr}
+                  onChange={(e) => setPNameAr(e.target.value)}
+                  placeholder="اسم المنتج بالعربية (اختياري)"
+                  className="w-full px-3 py-2 rounded-lg bg-white border border-[#E4E4E7] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium mb-1">Urdu Description</label>
+                <textarea
+                  rows={2}
+                  dir="rtl"
+                  value={pDescriptionUr}
+                  onChange={(e) => setPDescriptionUr(e.target.value)}
+                  placeholder="اردو میں مختصر تفصیل..."
+                  className="w-full px-3 py-2 rounded-lg bg-white border border-[#E4E4E7] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium mb-1">Arabic Description</label>
+                <textarea
+                  rows={2}
+                  dir="rtl"
+                  value={pDescriptionAr}
+                  onChange={(e) => setPDescriptionAr(e.target.value)}
+                  placeholder="وصف مختصر باللغة العربية..."
+                  className="w-full px-3 py-2 rounded-lg bg-white border border-[#E4E4E7] text-xs"
+                />
+              </div>
+            </div>
           </div>
         </div>
 
         {/* RAM, Storage & Color Variants */}
-        <div className="pt-4 border-t border-[#E7E5DF] grid lg:grid-cols-3 gap-5">
+        <div className="pt-4 border-t border-[#E4E4E7] grid lg:grid-cols-3 gap-5">
           <div className="space-y-2">
             <label className="block text-xs font-semibold">RAM Options</label>
             <div className="flex flex-wrap gap-1.5">
@@ -505,8 +579,8 @@ export function AdminCatalogSection({
                     onClick={() => setPRam((prev) => toggleChipValue(prev, ram))}
                     className={`px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer ${
                       active
-                        ? 'bg-[#111113] text-[#DFBE6F] border-[#111113]'
-                        : 'bg-[#FAFAFA] text-[#52525B] border-[#E7E5DF]'
+                        ? 'bg-[#09090B] text-white border-[#DC2626]'
+                        : 'bg-[#FAFAFA] text-[#52525B] border-[#E4E4E7]'
                     }`}
                   >
                     {ram}
@@ -519,7 +593,7 @@ export function AdminCatalogSection({
               value={pRam}
               onChange={(e) => setPRam(e.target.value)}
               placeholder="e.g. 8GB, 12GB, 16GB"
-              className="w-full px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+              className="w-full px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs"
             />
           </div>
 
@@ -537,8 +611,8 @@ export function AdminCatalogSection({
                     onClick={() => setPStorage((prev) => toggleChipValue(prev, st))}
                     className={`px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer ${
                       active
-                        ? 'bg-[#111113] text-[#DFBE6F] border-[#111113]'
-                        : 'bg-[#FAFAFA] text-[#52525B] border-[#E7E5DF]'
+                        ? 'bg-[#09090B] text-white border-[#DC2626]'
+                        : 'bg-[#FAFAFA] text-[#52525B] border-[#E4E4E7]'
                     }`}
                   >
                     {st}
@@ -551,7 +625,7 @@ export function AdminCatalogSection({
               value={pStorage}
               onChange={(e) => setPStorage(e.target.value)}
               placeholder="e.g. 128GB, 256GB, 512GB"
-              className="w-full px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+              className="w-full px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs"
             />
           </div>
 
@@ -569,8 +643,8 @@ export function AdminCatalogSection({
                     onClick={() => setPColors((prev) => toggleChipValue(prev, clr))}
                     className={`px-2.5 py-1 rounded text-[11px] font-medium border cursor-pointer ${
                       active
-                        ? 'bg-[#111113] text-white border-[#111113]'
-                        : 'bg-[#FAFAFA] text-[#52525B] border-[#E7E5DF]'
+                        ? 'bg-[#09090B] text-white border-[#09090B]'
+                        : 'bg-[#FAFAFA] text-[#52525B] border-[#E4E4E7]'
                     }`}
                   >
                     {clr}
@@ -583,13 +657,13 @@ export function AdminCatalogSection({
               value={pColors}
               onChange={(e) => setPColors(e.target.value)}
               placeholder="e.g. Natural Titanium, Black"
-              className="w-full px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+              className="w-full px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs"
             />
           </div>
         </div>
 
         {/* Multi-Image Upload & Gallery */}
-        <div className="pt-4 border-t border-[#E7E5DF] space-y-3">
+        <div className="pt-4 border-t border-[#E4E4E7] space-y-3">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#71717A]">
             Product Images ({pImages.length}/8)
           </p>
@@ -597,7 +671,7 @@ export function AdminCatalogSection({
             {pImages.map((img, i) => (
               <div
                 key={`${img}-${i}`}
-                className="relative w-18 h-14 rounded-lg overflow-hidden border border-[#E7E5DF]"
+                className="relative w-18 h-14 rounded-lg overflow-hidden border border-[#E4E4E7]"
               >
                 <ProductImage src={img} alt={`Preview ${i + 1}`} />
                 <button
@@ -612,7 +686,7 @@ export function AdminCatalogSection({
           </div>
 
           <div className="flex flex-wrap gap-2 items-center">
-            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#F4F3EF] border border-[#E7E5DF] text-xs font-medium cursor-pointer hover:bg-[#ECEAE2]">
+            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#F4F4F5] border border-[#E4E4E7] text-xs font-medium cursor-pointer hover:bg-[#E4E4E7]">
               <Upload className="w-3.5 h-3.5" />
               {uploadingImg ? 'Uploading...' : 'Upload Multiple Images'}
               <input
@@ -628,7 +702,7 @@ export function AdminCatalogSection({
               value={pImageUrlInput}
               onChange={(e) => setPImageUrlInput(e.target.value)}
               placeholder="Or paste HTTPS image URL..."
-              className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+              className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs"
             />
             <button
               type="button"
@@ -638,7 +712,7 @@ export function AdminCatalogSection({
                   setPImageUrlInput('');
                 }
               }}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#111113] text-white text-xs font-medium cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#09090B] text-white text-xs font-medium cursor-pointer"
             >
               <ImagePlus className="w-3.5 h-3.5" />
               Add URL
@@ -653,7 +727,7 @@ export function AdminCatalogSection({
                 onClick={() =>
                   setPImages((prev) => (prev.includes(g.url) ? prev : [...prev.slice(0, 7), g.url]))
                 }
-                className="px-2.5 py-1 rounded border border-[#E7E5DF] text-[11px] text-[#52525B] hover:border-[#C69C46] cursor-pointer"
+                className="px-2.5 py-1 rounded border border-[#E4E4E7] text-[11px] text-[#52525B] hover:border-[#DC2626] cursor-pointer"
               >
                 + {g.label}
               </button>
@@ -662,7 +736,7 @@ export function AdminCatalogSection({
         </div>
 
         {/* Technical Specifications */}
-        <div className="pt-4 border-t border-[#E7E5DF]">
+        <div className="pt-4 border-t border-[#E4E4E7]">
           <p className="text-xs font-semibold uppercase tracking-wider text-[#71717A] mb-3">
             Technical Specifications
           </p>
@@ -685,7 +759,7 @@ export function AdminCatalogSection({
                       ? 'e.g. 5000mAh 45W Fast Charge'
                       : ''
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-[#E7E5DF] text-xs"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs"
                 />
               </div>
             ))}
@@ -693,7 +767,7 @@ export function AdminCatalogSection({
         </div>
 
         {/* Merchandising & Visibility Flags */}
-        <div className="pt-4 border-t border-[#E7E5DF] flex flex-wrap items-center gap-4 text-xs font-medium">
+        <div className="pt-4 border-t border-[#E4E4E7] flex flex-wrap items-center gap-4 text-xs font-medium">
           {(
             [
               ['isActive', 'Publish Immediately on Live Website'],
@@ -725,19 +799,19 @@ export function AdminCatalogSection({
     return (
       <form
         onSubmit={(e) => void handleSaveProductSubmit(e, false)}
-        className="bg-white border border-[#E7E5DF] rounded-2xl p-6 sm:p-8 space-y-6 max-w-5xl"
+        className="bg-white border border-[#E4E4E7] rounded-2xl p-6 sm:p-8 space-y-6 max-w-5xl"
       >
-        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#E7E5DF]">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#E4E4E7]">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#111113] text-[#DFBE6F] flex items-center justify-center">
+            <div className="w-10 h-10 rounded-xl bg-[#09090B] text-[#EF4444] flex items-center justify-center">
               <Smartphone className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-display text-xl font-semibold text-[#111113]">
+              <h2 className="font-display text-xl font-semibold text-[#09090B]">
                 Add New Mobile or Electronics Product
               </h2>
               <p className="text-xs text-[#71717A]">
-                Published items immediately go live on your Ghani Online Shop storefront.
+                Published items immediately go live on your GHANI-ONLINE STORE storefront.
               </p>
             </div>
           </div>
@@ -745,7 +819,7 @@ export function AdminCatalogSection({
             <button
               type="button"
               onClick={() => onNavigateTab('products')}
-              className="px-3.5 py-2 rounded-lg border border-[#E7E5DF] text-xs font-semibold text-[#52525B] hover:text-[#111113] cursor-pointer"
+              className="px-3.5 py-2 rounded-lg border border-[#E4E4E7] text-xs font-semibold text-[#52525B] hover:text-[#09090B] cursor-pointer"
             >
               View All Products ({allProductsForAdmin.length})
             </button>
@@ -754,11 +828,11 @@ export function AdminCatalogSection({
 
         {renderProductFormFields()}
 
-        <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-[#E7E5DF]">
+        <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-[#E4E4E7]">
           <button
             type="button"
             onClick={resetFormToBlank}
-            className="px-4 py-2.5 rounded-lg border border-[#E7E5DF] text-xs font-medium cursor-pointer"
+            className="px-4 py-2.5 rounded-lg border border-[#E4E4E7] text-xs font-medium cursor-pointer"
           >
             Reset Form
           </button>
@@ -771,16 +845,16 @@ export function AdminCatalogSection({
                 void handleSaveProductSubmit(e as unknown as React.FormEvent, true);
               }
             }}
-            className="px-5 py-2.5 rounded-lg border border-[#111113] text-xs font-semibold text-[#111113] hover:bg-[#F4F3EF] cursor-pointer"
+            className="px-5 py-2.5 rounded-lg border border-[#09090B] text-xs font-semibold text-[#09090B] hover:bg-[#F4F4F5] cursor-pointer"
           >
             Save &amp; Add Another
           </button>
           <button
             type="submit"
             disabled={savingProduct}
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#111113] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
+            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
           >
-            <Check className="w-4 h-4 text-[#DFBE6F]" />
+            <Check className="w-4 h-4 text-[#EF4444]" />
             {savingProduct ? 'Publishing...' : 'Save & Publish Mobile'}
           </button>
         </div>
@@ -791,7 +865,7 @@ export function AdminCatalogSection({
   // ==================== REVIEWS MODERATION ====================
   if (mode === 'reviews') {
     return (
-      <div className="bg-white border border-[#E7E5DF] rounded-2xl divide-y divide-[#F4F3EF]">
+      <div className="bg-white border border-[#E4E4E7] rounded-2xl divide-y divide-[#F4F4F5]">
         {firestoreReviewsList.length === 0 ? (
           <p className="p-10 text-center text-sm text-[#71717A]">
             No customer-submitted reviews in Firestore yet.
@@ -800,10 +874,10 @@ export function AdminCatalogSection({
           firestoreReviewsList.map((rev) => (
             <div key={rev.id} className="p-5 flex items-start justify-between gap-4">
               <div>
-                <p className="text-sm font-semibold text-[#111113] flex items-center gap-2">
+                <p className="text-sm font-semibold text-[#09090B] flex items-center gap-2">
                   <span>{rev.authorName}</span>
-                  <span className="inline-flex items-center gap-1 text-xs text-[#9E7D38]">
-                    <Star className="w-3.5 h-3.5 fill-[#C69C46] text-[#C69C46]" />
+                  <span className="inline-flex items-center gap-1 text-xs text-[#DC2626]">
+                    <Star className="w-3.5 h-3.5 fill-[#DC2626] text-[#DC2626]" />
                     {rev.rating}.0 / 5
                   </span>
                 </p>
@@ -835,11 +909,11 @@ export function AdminCatalogSection({
   if (mode === 'categories') {
     return (
       <div className="grid lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 bg-white border border-[#E7E5DF] rounded-2xl divide-y divide-[#F4F3EF]">
+        <div className="lg:col-span-7 bg-white border border-[#E4E4E7] rounded-2xl divide-y divide-[#F4F4F5]">
           {allCategoriesForAdmin.map((c) => (
             <div key={c.id} className="p-4 flex items-center justify-between gap-4">
               <div>
-                <p className="font-semibold text-sm text-[#111113]">
+                <p className="font-semibold text-sm text-[#09090B]">
                   {c.displayOrder}. {c.name}{' '}
                   {!c.isActive && <span className="text-xs text-red-600">(Hidden)</span>}
                 </p>
@@ -855,7 +929,7 @@ export function AdminCatalogSection({
                     setCatOrder(String(c.displayOrder));
                     setCatActive(c.isActive);
                   }}
-                  className="p-2 rounded-lg hover:bg-[#F4F3EF] cursor-pointer"
+                  className="p-2 rounded-lg hover:bg-[#F4F4F5] cursor-pointer"
                 >
                   <Edit3 className="w-4 h-4" />
                 </button>
@@ -893,9 +967,9 @@ export function AdminCatalogSection({
             setCatDesc('');
             setCatActive(true);
           }}
-          className="lg:col-span-5 bg-white border border-[#E7E5DF] rounded-2xl p-6 space-y-4"
+          className="lg:col-span-5 bg-white border border-[#E4E4E7] rounded-2xl p-6 space-y-4"
         >
-          <h2 className="font-display text-lg font-semibold text-[#111113]">
+          <h2 className="font-display text-lg font-semibold text-[#09090B]">
             {editingCatId ? 'Edit Category' : 'Add Category'}
           </h2>
           <input
@@ -904,14 +978,14 @@ export function AdminCatalogSection({
             value={catName}
             onChange={(e) => setCatName(e.target.value)}
             placeholder="Category Name"
-            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
           />
           <input
             type="text"
             value={catDesc}
             onChange={(e) => setCatDesc(e.target.value)}
             placeholder="Short description"
-            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
           />
           <input
             type="number"
@@ -919,7 +993,7 @@ export function AdminCatalogSection({
             value={catOrder}
             onChange={(e) => setCatOrder(e.target.value)}
             placeholder="Display order"
-            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
           />
           <label className="flex items-center gap-2 text-xs font-medium">
             <input
@@ -938,14 +1012,14 @@ export function AdminCatalogSection({
                   setCatName('');
                   setCatDesc('');
                 }}
-                className="px-4 py-3 rounded-lg border border-[#E7E5DF] text-xs font-medium cursor-pointer"
+                className="px-4 py-3 rounded-lg border border-[#E4E4E7] text-xs font-medium cursor-pointer"
               >
                 Cancel
               </button>
             )}
             <button
               type="submit"
-              className="flex-1 py-3 rounded-lg bg-[#111113] text-white text-sm font-semibold hover:bg-[#27272A] cursor-pointer"
+              className="flex-1 py-3 rounded-lg bg-[#09090B] text-white text-sm font-semibold hover:bg-[#27272A] cursor-pointer"
             >
               Save Category
             </button>
@@ -959,11 +1033,11 @@ export function AdminCatalogSection({
   if (mode === 'brands') {
     return (
       <div className="grid lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 bg-white border border-[#E7E5DF] rounded-2xl divide-y divide-[#F4F3EF]">
+        <div className="lg:col-span-7 bg-white border border-[#E4E4E7] rounded-2xl divide-y divide-[#F4F4F5]">
           {allBrandsForAdmin.map((br) => (
             <div key={br.id} className="p-4 flex items-center justify-between gap-4">
               <div>
-                <p className="font-semibold text-sm text-[#111113]">
+                <p className="font-semibold text-sm text-[#09090B]">
                   {br.name}{' '}
                   <span className="text-xs font-normal text-[#71717A]">· {br.tagline}</span>
                 </p>
@@ -983,7 +1057,7 @@ export function AdminCatalogSection({
                     setBrandFeatured(br.isFeatured);
                     setBrandActive(br.isActive);
                   }}
-                  className="p-2 rounded-lg hover:bg-[#F4F3EF] cursor-pointer"
+                  className="p-2 rounded-lg hover:bg-[#F4F4F5] cursor-pointer"
                 >
                   <Edit3 className="w-4 h-4" />
                 </button>
@@ -1020,9 +1094,9 @@ export function AdminCatalogSection({
             setBrandName('');
             setBrandTagline('');
           }}
-          className="lg:col-span-5 bg-white border border-[#E7E5DF] rounded-2xl p-6 space-y-4"
+          className="lg:col-span-5 bg-white border border-[#E4E4E7] rounded-2xl p-6 space-y-4"
         >
-          <h2 className="font-display text-lg font-semibold text-[#111113]">
+          <h2 className="font-display text-lg font-semibold text-[#09090B]">
             {editingBrandId ? 'Edit Brand' : 'Add Brand'}
           </h2>
           <input
@@ -1031,21 +1105,21 @@ export function AdminCatalogSection({
             value={brandName}
             onChange={(e) => setBrandName(e.target.value)}
             placeholder="Brand Name (e.g. Apple, Samsung, Google)"
-            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
           />
           <input
             type="text"
             value={brandTagline}
             onChange={(e) => setBrandTagline(e.target.value)}
             placeholder="Tagline (e.g. Titanium & Silicon)"
-            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
           />
           <input
             type="text"
             value={brandCategory}
             onChange={(e) => setBrandCategory(e.target.value)}
             placeholder="Primary Category"
-            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E7E5DF] text-sm"
+            className="w-full px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
           />
           <div className="flex flex-wrap gap-4 text-xs font-medium">
             <label className="flex items-center gap-2">
@@ -1074,14 +1148,14 @@ export function AdminCatalogSection({
                   setBrandName('');
                   setBrandTagline('');
                 }}
-                className="px-4 py-3 rounded-lg border border-[#E7E5DF] text-xs font-medium cursor-pointer"
+                className="px-4 py-3 rounded-lg border border-[#E4E4E7] text-xs font-medium cursor-pointer"
               >
                 Cancel
               </button>
             )}
             <button
               type="submit"
-              className="flex-1 py-3 rounded-lg bg-[#111113] text-white text-sm font-semibold hover:bg-[#27272A] cursor-pointer"
+              className="flex-1 py-3 rounded-lg bg-[#09090B] text-white text-sm font-semibold hover:bg-[#27272A] cursor-pointer"
             >
               Save Brand
             </button>
@@ -1108,25 +1182,25 @@ export function AdminCatalogSection({
     return (
       <div className="space-y-5">
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-          <div className="bg-white border border-[#E7E5DF] rounded-2xl p-4">
+          <div className="bg-white border border-[#E4E4E7] rounded-2xl p-4">
             <p className="text-xs uppercase tracking-wider text-[#71717A]">Total Stock Units</p>
-            <p className="font-display text-2xl font-semibold text-[#111113] mt-1 tabular-nums">
+            <p className="font-display text-2xl font-semibold text-[#09090B] mt-1 tabular-nums">
               {inventorySummary.totalUnits}
             </p>
           </div>
-          <div className="bg-white border border-[#E7E5DF] rounded-2xl p-4">
+          <div className="bg-white border border-[#E4E4E7] rounded-2xl p-4">
             <p className="text-xs uppercase tracking-wider text-[#71717A]">Inventory Retail Value</p>
-            <p className="font-display text-2xl font-semibold text-[#111113] mt-1 tabular-nums">
+            <p className="font-display text-2xl font-semibold text-[#09090B] mt-1 tabular-nums">
               {formatPrice(inventorySummary.retailValue)}
             </p>
           </div>
-          <div className="bg-white border border-[#E7E5DF] rounded-2xl p-4">
+          <div className="bg-white border border-[#E4E4E7] rounded-2xl p-4">
             <p className="text-xs uppercase tracking-wider text-amber-700">Low Stock (&le; 5)</p>
             <p className="font-display text-2xl font-semibold text-amber-700 mt-1 tabular-nums">
               {inventorySummary.lowStock}
             </p>
           </div>
-          <div className="bg-white border border-[#E7E5DF] rounded-2xl p-4">
+          <div className="bg-white border border-[#E4E4E7] rounded-2xl p-4">
             <p className="text-xs uppercase tracking-wider text-red-600">Out of Stock</p>
             <p className="font-display text-2xl font-semibold text-red-600 mt-1 tabular-nums">
               {inventorySummary.outOfStock}
@@ -1140,7 +1214,7 @@ export function AdminCatalogSection({
             value={prodSearch}
             onChange={(e) => setProdSearch(e.target.value)}
             placeholder="Search SKU, mobile name, or model #..."
-            className="w-full sm:w-72 px-4 py-2.5 rounded-lg bg-white border border-[#E7E5DF] text-sm"
+            className="w-full sm:w-72 px-4 py-2.5 rounded-lg bg-white border border-[#E4E4E7] text-sm"
           />
           <div className="flex flex-wrap gap-1.5">
             {(
@@ -1158,8 +1232,8 @@ export function AdminCatalogSection({
                 onClick={() => setInvFilter(k)}
                 className={`px-3 py-2 rounded-lg text-xs font-semibold border cursor-pointer ${
                   invFilter === k
-                    ? 'bg-[#111113] text-white border-[#111113]'
-                    : 'bg-white text-[#52525B] border-[#E7E5DF]'
+                    ? 'bg-[#09090B] text-white border-[#09090B]'
+                    : 'bg-white text-[#52525B] border-[#E4E4E7]'
                 }`}
               >
                 {label}
@@ -1168,9 +1242,9 @@ export function AdminCatalogSection({
           </div>
         </div>
 
-        <div className="bg-white border border-[#E7E5DF] rounded-2xl overflow-x-auto">
+        <div className="bg-white border border-[#E4E4E7] rounded-2xl overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-[#FAFAFA] border-b border-[#E7E5DF] text-xs uppercase text-[#71717A]">
+            <thead className="bg-[#FAFAFA] border-b border-[#E4E4E7] text-xs uppercase text-[#71717A]">
               <tr>
                 <th className="py-3.5 px-4">Product</th>
                 <th className="py-3.5 px-4">Model / Brand</th>
@@ -1180,7 +1254,7 @@ export function AdminCatalogSection({
                 <th className="py-3.5 px-4 text-right">Visibility</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F4F3EF]">
+            <tbody className="divide-y divide-[#F4F4F5]">
               {inventoryItems.map((prod) => {
                 const draftVal = stockDrafts[prod.id] ?? String(prod.stock);
                 const dirty = draftVal !== String(prod.stock);
@@ -1188,10 +1262,10 @@ export function AdminCatalogSection({
                   <tr key={prod.id} className="hover:bg-[#FAFAFA]">
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-11 h-9 rounded-lg overflow-hidden bg-[#F4F3EF] shrink-0">
+                        <div className="w-11 h-9 rounded-lg overflow-hidden bg-[#F4F4F5] shrink-0">
                           <ProductImage src={prod.images[0]} alt={prod.name} />
                         </div>
-                        <span className="font-semibold text-[#111113]">{prod.name}</span>
+                        <span className="font-semibold text-[#09090B]">{prod.name}</span>
                       </div>
                     </td>
                     <td className="py-3.5 px-4 text-xs text-[#52525B]">
@@ -1218,7 +1292,7 @@ export function AdminCatalogSection({
                           type="button"
                           disabled={updatingStockId === prod.id || prod.stock <= 0}
                           onClick={() => void commitStockUpdate(prod, prod.stock - 1)}
-                          className="p-1.5 rounded border border-[#E7E5DF] bg-white hover:bg-[#F4F3EF] cursor-pointer"
+                          className="p-1.5 rounded border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] cursor-pointer"
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
@@ -1229,13 +1303,13 @@ export function AdminCatalogSection({
                           onChange={(e) =>
                             setStockDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
                           }
-                          className="w-16 px-2 py-1 rounded border border-[#E7E5DF] text-xs text-center tabular-nums"
+                          className="w-16 px-2 py-1 rounded border border-[#E4E4E7] text-xs text-center tabular-nums"
                         />
                         <button
                           type="button"
                           disabled={updatingStockId === prod.id}
                           onClick={() => void commitStockUpdate(prod, prod.stock + 1)}
-                          className="p-1.5 rounded border border-[#E7E5DF] bg-white hover:bg-[#F4F3EF] cursor-pointer"
+                          className="p-1.5 rounded border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
@@ -1246,7 +1320,7 @@ export function AdminCatalogSection({
                             onClick={() =>
                               void commitStockUpdate(prod, Number(draftVal) || 0)
                             }
-                            className="px-2.5 py-1 rounded bg-[#111113] text-white text-[11px] font-semibold cursor-pointer"
+                            className="px-2.5 py-1 rounded bg-[#09090B] text-white text-[11px] font-semibold cursor-pointer"
                           >
                             Save
                           </button>
@@ -1288,6 +1362,31 @@ export function AdminCatalogSection({
   // ==================== 2. PRODUCTS MANAGEMENT ====================
   return (
     <div className="space-y-4">
+      {isSuperAdmin && legacyNonPkrProducts.length > 0 && (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-900">
+              <p className="font-semibold">
+                {legacyNonPkrProducts.length} product record{legacyNonPkrProducts.length > 1 ? 's' : ''} may still use legacy non-PKR pricing
+              </p>
+              <p className="text-amber-800 mt-0.5">
+                Existing Firestore prices have been preserved untouched. Review them or convert explicitly in General Settings.
+              </p>
+            </div>
+          </div>
+          {onNavigateTab && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('general')}
+              className="px-3.5 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
+            >
+              Review PKR Conversion Tool
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <input
@@ -1295,12 +1394,12 @@ export function AdminCatalogSection({
             value={prodSearch}
             onChange={(e) => setProdSearch(e.target.value)}
             placeholder="Search products, model #, brand..."
-            className="w-full sm:w-72 px-4 py-2.5 rounded-lg bg-white border border-[#E7E5DF] text-sm"
+            className="w-full sm:w-72 px-4 py-2.5 rounded-lg bg-white border border-[#E4E4E7] text-sm"
           />
           <select
             value={prodCategoryFilter}
             onChange={(e) => setProdCategoryFilter(e.target.value)}
-            className="px-4 py-2.5 rounded-lg bg-white border border-[#E7E5DF] text-sm cursor-pointer"
+            className="px-4 py-2.5 rounded-lg bg-white border border-[#E4E4E7] text-sm cursor-pointer"
           >
             <option value="All">All Categories</option>
             {allCategoriesForAdmin.map((c) => (
@@ -1314,16 +1413,16 @@ export function AdminCatalogSection({
         <button
           type="button"
           onClick={() => (onNavigateTab ? onNavigateTab('add_mobile') : openNewProductModal())}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#111113] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
         >
-          <Plus className="w-4 h-4 text-[#DFBE6F]" />
+          <Plus className="w-4 h-4 text-[#EF4444]" />
           Add New Mobile
         </button>
       </div>
 
-      <div className="bg-white border border-[#E7E5DF] rounded-2xl overflow-x-auto">
+      <div className="bg-white border border-[#E4E4E7] rounded-2xl overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead className="bg-[#FAFAFA] border-b border-[#E7E5DF] text-xs uppercase text-[#71717A]">
+          <thead className="bg-[#FAFAFA] border-b border-[#E4E4E7] text-xs uppercase text-[#71717A]">
             <tr>
               <th className="py-3.5 px-4">Product</th>
               <th className="py-3.5 px-4">Category</th>
@@ -1334,16 +1433,16 @@ export function AdminCatalogSection({
               <th className="py-3.5 px-4 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#F4F3EF]">
+          <tbody className="divide-y divide-[#F4F4F5]">
             {filteredProducts.map((prod) => (
               <tr key={prod.id} className="hover:bg-[#FAFAFA]">
                 <td className="py-3.5 px-4">
                   <div className="flex items-center gap-3">
-                    <div className="w-12 h-10 rounded-lg overflow-hidden bg-[#F4F3EF] shrink-0">
+                    <div className="w-12 h-10 rounded-lg overflow-hidden bg-[#F4F4F5] shrink-0">
                       <ProductImage src={prod.images[0]} alt={prod.name} />
                     </div>
                     <div>
-                      <p className="font-semibold text-[#111113]">{prod.name}</p>
+                      <p className="font-semibold text-[#09090B]">{prod.name}</p>
                       <p className="text-xs text-[#71717A]">
                         {prod.brand}
                         {prod.modelNumber ? ` · ${prod.modelNumber}` : ''}
@@ -1353,7 +1452,7 @@ export function AdminCatalogSection({
                 </td>
                 <td className="py-3.5 px-4 text-xs text-[#52525B]">{prod.category}</td>
                 <td className="py-3.5 px-4 tabular-nums">
-                  <p className="font-semibold text-[#111113]">{formatPrice(prod.discountedPrice)}</p>
+                  <p className="font-semibold text-[#09090B]">{formatPrice(prod.discountedPrice)}</p>
                   {prod.originalPrice > prod.discountedPrice && (
                     <p className="text-xs text-[#A1A1AA] line-through">
                       {formatPrice(prod.originalPrice)}
@@ -1372,8 +1471,8 @@ export function AdminCatalogSection({
                       onClick={() => void saveProduct({ ...prod, featured: !prod.featured })}
                       className={`px-2 py-1 rounded border text-[11px] font-medium cursor-pointer ${
                         prod.featured
-                          ? 'bg-[#111113] text-[#DFBE6F] border-[#111113]'
-                          : 'bg-white text-[#71717A] border-[#E7E5DF]'
+                          ? 'bg-[#09090B] text-white border-[#DC2626]'
+                          : 'bg-white text-[#71717A] border-[#E4E4E7]'
                       }`}
                     >
                       Featured
@@ -1383,8 +1482,8 @@ export function AdminCatalogSection({
                       onClick={() => void saveProduct({ ...prod, bestSeller: !prod.bestSeller })}
                       className={`px-2 py-1 rounded border text-[11px] font-medium cursor-pointer ${
                         prod.bestSeller
-                          ? 'bg-[#C69C46]/20 text-[#9E7D38] border-[#C69C46]'
-                          : 'bg-white text-[#71717A] border-[#E7E5DF]'
+                          ? 'bg-[#DC2626]/10 text-[#DC2626] border-[#DC2626]'
+                          : 'bg-white text-[#71717A] border-[#E4E4E7]'
                       }`}
                     >
                       Best Seller
@@ -1407,7 +1506,7 @@ export function AdminCatalogSection({
                   <button
                     type="button"
                     onClick={() => openEditProductModal(prod)}
-                    className="p-2 rounded-lg text-[#111113] hover:bg-[#F4F3EF] cursor-pointer"
+                    className="p-2 rounded-lg text-[#09090B] hover:bg-[#F4F4F5] cursor-pointer"
                     aria-label={`Edit ${prod.name}`}
                   >
                     <Edit3 className="w-4 h-4" />
@@ -1442,16 +1541,16 @@ export function AdminCatalogSection({
           <form
             onSubmit={(e) => void handleSaveProductSubmit(e, false)}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-[#E7E5DF] max-w-4xl w-full p-6 sm:p-8 max-h-[92vh] overflow-y-auto space-y-5 shadow-2xl"
+            className="bg-white rounded-2xl border border-[#E4E4E7] max-w-4xl w-full p-6 sm:p-8 max-h-[92vh] overflow-y-auto space-y-5 shadow-2xl"
           >
-            <div className="flex items-center justify-between pb-4 border-b border-[#E7E5DF]">
-              <h2 className="font-display text-xl font-semibold text-[#111113]">
+            <div className="flex items-center justify-between pb-4 border-b border-[#E4E4E7]">
+              <h2 className="font-display text-xl font-semibold text-[#09090B]">
                 {editingProduct.id ? `Edit ${editingProduct.name}` : 'Add New Product'}
               </h2>
               <button
                 type="button"
                 onClick={() => setEditingProduct(null)}
-                className="p-2 rounded-lg hover:bg-[#F4F3EF] cursor-pointer"
+                className="p-2 rounded-lg hover:bg-[#F4F4F5] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1459,18 +1558,18 @@ export function AdminCatalogSection({
 
             {renderProductFormFields()}
 
-            <div className="flex justify-end gap-3 pt-4 border-t border-[#E7E5DF]">
+            <div className="flex justify-end gap-3 pt-4 border-t border-[#E4E4E7]">
               <button
                 type="button"
                 onClick={() => setEditingProduct(null)}
-                className="px-4 py-2.5 rounded-lg border border-[#E7E5DF] text-xs font-medium cursor-pointer"
+                className="px-4 py-2.5 rounded-lg border border-[#E4E4E7] text-xs font-medium cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingProduct}
-                className="px-6 py-2.5 rounded-lg bg-[#111113] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
+                className="px-6 py-2.5 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-[#27272A] cursor-pointer"
               >
                 {savingProduct ? 'Saving...' : 'Save Changes'}
               </button>

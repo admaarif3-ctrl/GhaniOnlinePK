@@ -1,6 +1,8 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
+  reauthenticateWithPopup,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithPopup,
   signOut,
@@ -26,13 +28,27 @@ import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import {
   ADMIN_EMAIL,
   auth,
+  type AuthVerificationSnapshot,
   db,
+  formatSafeEmail,
+  formatSafeIdentityName,
   getResolvedUserEmail,
   googleProvider,
   handleFirestoreError,
+  inspectAndRefreshAuthUser,
+  isOwnerAccountEmail,
   OperationType,
   storage,
 } from '../lib/firebase';
+import {
+  CATEGORY_TRANSLATIONS,
+  ORDER_STATUS_TRANSLATIONS,
+  PAYMENT_METHOD_TRANSLATIONS,
+  PAYMENT_STATUS_TRANSLATIONS,
+  REFUND_STATUS_TRANSLATIONS,
+  SEED_PRODUCT_TRANSLATIONS,
+  UI_TRANSLATIONS,
+} from '../i18n/translations';
 import {
   DEFAULT_BRANDS,
   DEFAULT_CAMPAIGNS,
@@ -42,6 +58,7 @@ import {
   DEFAULT_PRODUCTS,
   DEFAULT_REVIEWS,
   DEFAULT_SETTINGS,
+  OFFICIAL_LOGO_URL,
 } from '../data/seedCatalog';
 import type {
   ActivityLog,
@@ -57,13 +74,17 @@ import type {
   CmsPage,
   CmsPageSlug,
   Coupon,
+  LanguageCode,
   Order,
   OrderStatus,
   PaymentMethod,
+  PaymentStatus,
   Product,
+  RefundStatus,
   Review,
   SavedAddress,
   StoreSettings,
+  TransactionRecord,
   UserProfile,
 } from '../types';
 
@@ -71,6 +92,16 @@ export interface ToastMessage {
   id: string;
   text: string;
   type: 'success' | 'error' | 'info';
+}
+
+export interface GatewayStatus {
+  serverHealthy: boolean;
+  stripeConfigured: boolean;
+  stripeMode: 'live' | 'test' | 'unconfigured';
+  applePayMerchantIdConfigured: boolean;
+  applePayDomainAssociationConfigured: boolean;
+  httpsActive: boolean;
+  defaultCurrency: string;
 }
 
 interface CatalogFilterState {
@@ -91,6 +122,14 @@ interface CheckoutPayload {
   address: string;
   orderNotes: string;
   paymentMethod: PaymentMethod;
+  orderNumberOverride?: string;
+  paymentMeta?: {
+    paymentStatus: PaymentStatus;
+    transactionRef?: string;
+    gatewayProvider?: string;
+    paymentBrand?: string;
+    cardLast4?: string;
+  };
 }
 
 export type AdminModuleKey =
@@ -121,6 +160,7 @@ export type AdminModuleKey =
 interface StoreContextValue {
   authReady: boolean;
   user: User | null;
+  authSnapshot: AuthVerificationSnapshot | null;
   resolvedUserEmail: string;
   isAdmin: boolean;
   isSuperAdmin: boolean;
@@ -138,6 +178,7 @@ interface StoreContextValue {
   allCampaignsForAdmin: Campaign[];
   cmsPages: CmsPage[];
   orders: Order[];
+  transactions: TransactionRecord[];
   customers: UserProfile[];
   coupons: Coupon[];
   reviews: Review[];
@@ -148,6 +189,20 @@ interface StoreContextValue {
   activityLogs: ActivityLog[];
   settings: StoreSettings;
   isUsingSeedProducts: boolean;
+  legacyNonPkrProducts: Product[];
+  gatewayStatus: GatewayStatus;
+  refreshGatewayStatus: () => Promise<void>;
+
+  language: LanguageCode;
+  setLanguage: (lang: LanguageCode) => void;
+  isRtl: boolean;
+  t: (key: string, fallback?: string) => string;
+  tCategory: (categoryName: string) => string;
+  tOrderStatus: (status: OrderStatus) => string;
+  tPaymentMethod: (method: PaymentMethod) => string;
+  tPaymentStatus: (status: PaymentStatus) => string;
+  tRefundStatus: (status: RefundStatus) => string;
+  getLocalizedProduct: (product: Product) => { name: string; description: string };
 
   view: AppView;
   setView: (view: AppView) => void;
@@ -185,6 +240,9 @@ interface StoreContextValue {
 
   signInWithGoogle: () => Promise<User | null>;
   switchGoogleAccount: () => Promise<User | null>;
+  reauthenticateWithGoogle: () => Promise<User | null>;
+  refreshAuthSession: () => Promise<AuthVerificationSnapshot | null>;
+  sendVerificationEmailToUser: () => Promise<void>;
   signOutUser: () => Promise<void>;
   updateCustomerProfile: (updates: {
     displayName: string;
@@ -195,13 +253,30 @@ interface StoreContextValue {
     savedAddresses?: SavedAddress[];
   }) => Promise<void>;
 
+  createGatewayPaymentIntent: (
+    amountPkr: number,
+    paymentMethod: PaymentMethod,
+    orderNumber: string
+  ) => Promise<{ clientSecret: string; paymentIntentId: string }>;
+  verifyGatewayPayment: (
+    paymentIntentId: string,
+    expectedAmountPkr: number,
+    requestedMethod: PaymentMethod
+  ) => Promise<{
+    transactionRef: string;
+    gatewayProvider: string;
+    paymentBrand: string;
+    cardLast4: string;
+  }>;
   placeOrder: (payload: CheckoutPayload) => Promise<Order>;
   cancelOwnOrder: (orderId: string) => Promise<void>;
+  issueOrderRefund: (order: Order) => Promise<void>;
   submitReview: (productId: string, rating: number, comment: string) => Promise<void>;
   subscribeNewsletter: (email: string) => Promise<{ ok: boolean; message: string }>;
 
   // Admin & Super Admin Operations
   seedOfficialCatalog: () => Promise<void>;
+  migrateProductPricesToPkr: (exchangeRate: number, productIds?: string[]) => Promise<void>;
   saveProduct: (product: Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => Promise<void>;
   deleteProduct: (productId: string) => Promise<void>;
   uploadProductImage: (file: File, folder: string) => Promise<string>;
@@ -269,13 +344,24 @@ interface StoreContextValue {
   toasts: ToastMessage[];
   notify: (text: string, type?: 'success' | 'error' | 'info') => void;
   dismissToast: (id: string) => void;
-  formatPrice: (amount: number) => string;
+  formatPrice: (amount: number, overrideCurrencyCode?: string) => string;
 }
 
 const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 
 const CART_STORAGE_KEY = 'ghani_online_shop_cart_v1';
 const FAVORITES_STORAGE_KEY = 'ghani_online_shop_favs_v1';
+const LANGUAGE_STORAGE_KEY = 'ghani_online_shop_lang_v1';
+
+const DEFAULT_GATEWAY_STATUS: GatewayStatus = {
+  serverHealthy: false,
+  stripeConfigured: false,
+  stripeMode: 'unconfigured',
+  applePayMerchantIdConfigured: false,
+  applePayDomainAssociationConfigured: false,
+  httpsActive: false,
+  defaultCurrency: 'PKR',
+};
 
 function slugifyId(input: string): string {
   const cleaned = input
@@ -289,9 +375,21 @@ function slugifyId(input: string): string {
 
 function mergeSettingsWithDefaults(raw: Partial<StoreSettings> | null | undefined): StoreSettings {
   if (!raw) return DEFAULT_SETTINGS;
+  const legacyCurrency = !raw.currencySymbol || raw.currencySymbol.trim() === '$' || raw.currencySymbol.trim() === 'USD';
+  const isLegacyBrand = !raw.storeName || raw.storeName.trim() === 'Ghani Online Shop';
+  const isLegacyGoldAccent = !raw.accentColor || raw.accentColor.trim().toUpperCase() === '#C69C46';
+  const isLegacyPrimary = !raw.primaryColor || raw.primaryColor.trim().toUpperCase() === '#111113';
+  const isLegacyBg = !raw.backgroundColor || raw.backgroundColor.trim().toUpperCase() === '#FAFAFA';
   return {
     ...DEFAULT_SETTINGS,
     ...raw,
+    storeName: isLegacyBrand ? 'GHANI-ONLINE STORE' : raw.storeName!,
+    logoUrl: raw.logoUrl?.trim() ? raw.logoUrl : OFFICIAL_LOGO_URL,
+    primaryColor: isLegacyPrimary ? '#09090B' : raw.primaryColor!,
+    accentColor: isLegacyGoldAccent ? '#DC2626' : raw.accentColor!,
+    backgroundColor: isLegacyBg ? '#FFFFFF' : raw.backgroundColor!,
+    currencySymbol: legacyCurrency ? 'Rs. ' : raw.currencySymbol!,
+    currencyCode: raw.currencyCode || 'PKR',
     sectionTitles: {
       ...DEFAULT_SETTINGS.sectionTitles!,
       ...(raw.sectionTitles || {}),
@@ -326,6 +424,8 @@ function mergeSettingsWithDefaults(raw: Partial<StoreSettings> | null | undefine
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [authSnapshot, setAuthSnapshot] = useState<AuthVerificationSnapshot | null>(null);
+  const [, setAuthRevision] = useState(0);
   const [selfAdminDoc, setSelfAdminDoc] = useState<AdminUserRecord | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
 
@@ -342,11 +442,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
 
   const [orders, setOrders] = useState<Order[]>([]);
+  const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
   const [customers, setCustomers] = useState<UserProfile[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [adminRecords, setAdminRecords] = useState<AdminUserRecord[]>([]);
   const [adminInvites, setAdminInvites] = useState<AdminInvite[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+  const [gatewayStatus, setGatewayStatus] = useState<GatewayStatus>(DEFAULT_GATEWAY_STATUS);
+
+  const [language, setLanguageState] = useState<LanguageCode>(() => {
+    try {
+      const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+      if (saved === 'ur' || saved === 'ar' || saved === 'en') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'en';
+  });
 
   const [view, setView] = useState<AppView>(() => {
     if (typeof window !== 'undefined') {
@@ -392,6 +504,119 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [selectedDeliveryAreaId, setSelectedDeliveryAreaId] = useState<string>('');
 
+  const isRtl = language === 'ur' || language === 'ar';
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = language;
+      document.documentElement.dir = isRtl ? 'rtl' : 'ltr';
+    }
+    try {
+      localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+    } catch {
+      // ignore
+    }
+  }, [language, isRtl]);
+
+  const setLanguage = useCallback(
+    (nextLang: LanguageCode) => {
+      setLanguageState(nextLang);
+      try {
+        localStorage.setItem(LANGUAGE_STORAGE_KEY, nextLang);
+      } catch {
+        // ignore
+      }
+      if (user && authSnapshot?.isAccountVerified) {
+        void updateDoc(doc(db, 'users', user.uid), {
+          preferredLanguage: nextLang,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {
+          // non-blocking profile language preference sync
+        });
+      }
+    },
+    [user, authSnapshot]
+  );
+
+  const t = useCallback(
+    (key: string, fallback?: string): string => {
+      return UI_TRANSLATIONS[language]?.[key] || UI_TRANSLATIONS.en[key] || fallback || key;
+    },
+    [language]
+  );
+
+  const tCategory = useCallback(
+    (categoryName: string): string => {
+      return CATEGORY_TRANSLATIONS[categoryName]?.[language] || categoryName;
+    },
+    [language]
+  );
+
+  const tOrderStatus = useCallback(
+    (status: OrderStatus): string => {
+      return ORDER_STATUS_TRANSLATIONS[status]?.[language] || status;
+    },
+    [language]
+  );
+
+  const tPaymentMethod = useCallback(
+    (method: PaymentMethod): string => {
+      return PAYMENT_METHOD_TRANSLATIONS[method]?.[language] || method;
+    },
+    [language]
+  );
+
+  const tPaymentStatus = useCallback(
+    (status: PaymentStatus): string => {
+      return PAYMENT_STATUS_TRANSLATIONS[status]?.[language] || status;
+    },
+    [language]
+  );
+
+  const tRefundStatus = useCallback(
+    (status: RefundStatus): string => {
+      return REFUND_STATUS_TRANSLATIONS[status]?.[language] || status;
+    },
+    [language]
+  );
+
+  const getLocalizedProduct = useCallback(
+    (product: Product): { name: string; description: string } => {
+      if (language === 'ur') {
+        const seed = SEED_PRODUCT_TRANSLATIONS[product.id];
+        return {
+          name: product.nameUr?.trim() || seed?.nameUr || product.name,
+          description: product.descriptionUr?.trim() || seed?.descriptionUr || product.description,
+        };
+      }
+      if (language === 'ar') {
+        const seed = SEED_PRODUCT_TRANSLATIONS[product.id];
+        return {
+          name: product.nameAr?.trim() || seed?.nameAr || product.name,
+          description: product.descriptionAr?.trim() || seed?.descriptionAr || product.description,
+        };
+      }
+      return { name: product.name, description: product.description };
+    },
+    [language]
+  );
+
+  const refreshGatewayStatus = useCallback(async () => {
+    try {
+      const resp = await fetch('/api/payments/status');
+      if (resp.ok) {
+        const data = (await resp.json()) as GatewayStatus;
+        setGatewayStatus(data);
+      }
+    } catch {
+      setGatewayStatus(DEFAULT_GATEWAY_STATUS);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshGatewayStatus();
+  }, [refreshGatewayStatus]);
+
   const notify = useCallback((text: string, type: 'success' | 'error' | 'info' = 'success') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setToasts((prev) => [...prev.slice(-3), { id, text, type }]);
@@ -421,19 +646,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [localFavorites]);
 
   // Role & Permission Resolution
-  const resolvedUserEmail = useMemo(() => getResolvedUserEmail(user), [user]);
+  const resolvedUserEmail = useMemo(
+    () => (authSnapshot?.email || getResolvedUserEmail(user)).trim(),
+    [authSnapshot, user]
+  );
 
   const isBootstrappedOwner = useMemo(() => {
-    if (!user || !user.emailVerified) return false;
+    if (!user || !authSnapshot?.isAccountVerified) return false;
     return resolvedUserEmail.toLowerCase() === ADMIN_EMAIL.toLowerCase();
-  }, [user, resolvedUserEmail]);
+  }, [user, authSnapshot, resolvedUserEmail]);
 
   const adminRole: AdminRole | null = useMemo(() => {
-    if (!user || !user.emailVerified) return null;
+    if (!user || !authSnapshot?.isAccountVerified) return null;
     if (isBootstrappedOwner) return 'super_admin';
     if (selfAdminDoc && selfAdminDoc.isActive) return selfAdminDoc.role;
     return null;
-  }, [user, isBootstrappedOwner, selfAdminDoc]);
+  }, [user, authSnapshot, isBootstrappedOwner, selfAdminDoc]);
 
   const adminPermissions: AdminPermission[] = useMemo(() => {
     if (adminRole === 'super_admin' || adminRole === 'manager') {
@@ -488,7 +716,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [isAdmin, isSuperAdmin, adminRole, adminPermissions]
   );
 
-  // Write Audit / Login Activity Log
+  // Write Audit / Login Activity Log (scrubbing owner email)
   const logActivity = useCallback(
     async (
       action: string,
@@ -497,9 +725,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       actorOverride?: { uid: string; email: string; role: string }
     ) => {
       const actorUid = actorOverride?.uid || user?.uid;
-      const actorEmail = actorOverride?.email || user?.email;
+      const rawEmail = actorOverride?.email || user?.email || '';
+      const actorEmail = formatSafeEmail(rawEmail, 'Ghani Owner (Protected)') || 'admin-protected';
       const actorRole = actorOverride?.role || adminRole || 'admin';
-      if (!actorUid || !actorEmail) return;
+      if (!actorUid || !rawEmail) return;
+      const safeDetails = details.replace(new RegExp(ADMIN_EMAIL, 'gi'), 'Ghani Owner');
       const logId = `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       try {
         await setDoc(doc(db, 'activityLogs', logId), {
@@ -507,7 +737,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           actorEmail: actorEmail.slice(0, 150),
           actorRole: String(actorRole).slice(0, 40),
           action: action.slice(0, 120),
-          details: details.slice(0, 500),
+          details: safeDetails.slice(0, 500),
           logType,
           createdAt: serverTimestamp(),
         });
@@ -518,152 +748,178 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [user, adminRole]
   );
 
-  // Auth listener, profile provisioning, invite claim & login audit
+  const localFavoritesRef = useRef<string[]>(localFavorites);
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (nextUser) => {
-      setUser(nextUser);
-      if (nextUser) {
-        const resolvedEmail = getResolvedUserEmail(nextUser);
-        const emailLower = resolvedEmail.toLowerCase();
-        const isOwnerAccount = nextUser.emailVerified && emailLower === ADMIN_EMAIL.toLowerCase();
-        let resolvedRole: AdminRole | null = isOwnerAccount ? 'super_admin' : null;
+    localFavoritesRef.current = localFavorites;
+  }, [localFavorites]);
 
-        try {
-          const adminRef = doc(db, 'admins', nextUser.uid);
-          const adminSnap = await getDoc(adminRef);
-          if (adminSnap.exists()) {
-            const data = adminSnap.data() as Partial<AdminUserRecord>;
-            const normalized: AdminUserRecord = {
-              uid: nextUser.uid,
-              email: data.email || resolvedEmail || '',
-              displayName: data.displayName || nextUser.displayName || '',
-              inviteId: data.inviteId,
-              role: isOwnerAccount ? 'super_admin' : ((data.role as AdminRole) || 'super_admin'),
-              permissions: Array.isArray(data.permissions)
-                ? (data.permissions as AdminPermission[])
-                : ['products', 'orders', 'customers', 'marketing'],
-              isActive: isOwnerAccount ? true : data.isActive !== undefined ? Boolean(data.isActive) : true,
-              createdAt: data.createdAt,
-              updatedAt: data.updatedAt,
-            };
-            setSelfAdminDoc(normalized);
-            if (normalized.isActive) {
-              resolvedRole = resolvedRole || normalized.role;
-            }
-          } else if (isOwnerAccount) {
-            // Ensure initial owner admaarif3@gmail.com has a live Super Admin record in Firestore
-            const ownerAdminRecord: AdminUserRecord = {
-              uid: nextUser.uid,
-              email: emailLower,
-              displayName: (nextUser.displayName || 'Store Owner').slice(0, 100),
-              role: 'super_admin',
-              permissions: ['products', 'orders', 'customers', 'marketing'],
-              isActive: true,
-            };
-            try {
+  const syncUserAndAdminState = useCallback(
+    async (nextUser: User | null): Promise<AuthVerificationSnapshot | null> => {
+      if (!nextUser) {
+        setUser(null);
+        setAuthSnapshot(null);
+        setSelfAdminDoc(null);
+        setUserProfile(null);
+        setAuthRevision((r) => r + 1);
+        setAuthReady(true);
+        return null;
+      }
+
+      const snapshot = await inspectAndRefreshAuthUser(nextUser, true);
+      const activeUser = auth.currentUser ?? nextUser;
+      setUser(activeUser);
+      setAuthSnapshot(snapshot);
+      setAuthRevision((r) => r + 1);
+
+      const resolvedEmail = snapshot.email;
+      const emailLower = resolvedEmail.toLowerCase();
+      const isVerified = snapshot.isAccountVerified;
+      const isOwnerAccount = isVerified && emailLower === ADMIN_EMAIL.toLowerCase();
+      let resolvedRole: AdminRole | null = isOwnerAccount ? 'super_admin' : null;
+
+      try {
+        const adminRef = doc(db, 'admins', activeUser.uid);
+        const adminSnap = await getDoc(adminRef);
+        if (adminSnap.exists()) {
+          const data = adminSnap.data() as Partial<AdminUserRecord>;
+          const normalized: AdminUserRecord = {
+            uid: activeUser.uid,
+            email: data.email || resolvedEmail || '',
+            displayName: data.displayName || activeUser.displayName || '',
+            inviteId: data.inviteId,
+            role: isOwnerAccount ? 'super_admin' : ((data.role as AdminRole) || 'super_admin'),
+            permissions: Array.isArray(data.permissions)
+              ? (data.permissions as AdminPermission[])
+              : ['products', 'orders', 'customers', 'marketing'],
+            isActive: isOwnerAccount ? true : data.isActive !== undefined ? Boolean(data.isActive) : true,
+            createdAt: data.createdAt,
+            updatedAt: data.updatedAt,
+          };
+          setSelfAdminDoc(normalized);
+          if (normalized.isActive && isVerified) {
+            resolvedRole = resolvedRole || normalized.role;
+          }
+        } else if (isOwnerAccount) {
+          // Ensure initial owner account has a live Super Admin record in Firestore
+          const ownerAdminRecord: AdminUserRecord = {
+            uid: activeUser.uid,
+            email: emailLower,
+            displayName: 'Ghani Owner',
+            role: 'super_admin',
+            permissions: ['products', 'orders', 'customers', 'marketing'],
+            isActive: true,
+          };
+          try {
+            await setDoc(adminRef, {
+              ...ownerAdminRecord,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } catch {
+            // Rule fallback still authorizes owner via isBootstrappedSuperAdmin()
+          }
+          setSelfAdminDoc(ownerAdminRecord);
+          resolvedRole = 'super_admin';
+        } else if (isVerified && emailLower) {
+          // Check for matching pre-authorized email invite
+          try {
+            const inviteSnap = await getDocs(
+              query(
+                collection(db, 'adminInvites'),
+                where('email', '==', emailLower),
+                limit(3)
+              )
+            );
+            const activeInvite = inviteSnap.docs.find((d) => d.data().isActive === true);
+            if (activeInvite) {
+              const invData = activeInvite.data() as Omit<AdminInvite, 'id'>;
+              const claimedRecord: AdminUserRecord = {
+                uid: activeUser.uid,
+                email: emailLower,
+                displayName: (activeUser.displayName || invData.displayName || 'Admin Staff').slice(0, 100),
+                inviteId: activeInvite.id,
+                role: invData.role,
+                permissions: invData.permissions || [],
+                isActive: true,
+              };
               await setDoc(adminRef, {
-                ...ownerAdminRecord,
+                ...claimedRecord,
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp(),
               });
-            } catch {
-              // Rule fallback still authorizes owner via isBootstrappedSuperAdmin()
-            }
-            setSelfAdminDoc(ownerAdminRecord);
-            resolvedRole = 'super_admin';
-          } else if (nextUser.emailVerified && emailLower) {
-            // Check for matching pre-authorized email invite
-            try {
-              const inviteSnap = await getDocs(
-                query(
-                  collection(db, 'adminInvites'),
-                  where('email', '==', emailLower),
-                  limit(3)
-                )
-              );
-              const activeInvite = inviteSnap.docs.find((d) => d.data().isActive === true);
-              if (activeInvite) {
-                const invData = activeInvite.data() as Omit<AdminInvite, 'id'>;
-                const claimedRecord: AdminUserRecord = {
-                  uid: nextUser.uid,
-                  email: emailLower,
-                  displayName: (nextUser.displayName || invData.displayName || 'Admin Staff').slice(0, 100),
-                  inviteId: activeInvite.id,
-                  role: invData.role,
-                  permissions: invData.permissions || [],
-                  isActive: true,
-                };
-                await setDoc(adminRef, {
-                  ...claimedRecord,
-                  createdAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
-                });
-                setSelfAdminDoc(claimedRecord);
-                resolvedRole = invData.role;
-              } else {
-                setSelfAdminDoc(null);
-              }
-            } catch {
+              setSelfAdminDoc(claimedRecord);
+              resolvedRole = invData.role;
+            } else {
               setSelfAdminDoc(null);
             }
-          } else {
+          } catch {
             setSelfAdminDoc(null);
           }
-        } catch {
+        } else {
           setSelfAdminDoc(null);
         }
-
-        if (resolvedRole && nextUser.emailVerified) {
-          const loginSessionKey = `ghani_admin_login_logged_${nextUser.uid}`;
-          if (!sessionStorage.getItem(loginSessionKey)) {
-            sessionStorage.setItem(loginSessionKey, '1');
-            void logActivity(
-              'Admin Sign-In',
-              `${nextUser.email || nextUser.uid} signed in with role ${resolvedRole}`,
-              'login',
-              {
-                uid: nextUser.uid,
-                email: nextUser.email || 'admin@ghanishop.com',
-                role: resolvedRole,
-              }
-            );
-          }
-        }
-
-        if (nextUser.emailVerified) {
-          const userRef = doc(db, 'users', nextUser.uid);
-          try {
-            const snap = await getDoc(userRef);
-            if (!snap.exists()) {
-              const newProfile = {
-                uid: nextUser.uid,
-                displayName: (nextUser.displayName || 'Valued Customer').slice(0, 100),
-                email: (nextUser.email || 'customer@ghanishop.com').slice(0, 150),
-                phone: '',
-                country: '',
-                city: '',
-                address: '',
-                savedAddresses: [],
-                favorites: localFavorites.slice(0, 50),
-                role: 'customer',
-                isBlocked: false,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              };
-              await setDoc(userRef, newProfile);
-            }
-          } catch (error) {
-            handleFirestoreError(error, OperationType.WRITE, `users/${nextUser.uid}`);
-          }
-        }
-      } else {
+      } catch {
         setSelfAdminDoc(null);
-        setUserProfile(null);
       }
+
+      if (resolvedRole && isVerified) {
+        const loginSessionKey = `ghani_admin_login_logged_${activeUser.uid}`;
+        if (!sessionStorage.getItem(loginSessionKey)) {
+          sessionStorage.setItem(loginSessionKey, '1');
+          const safeActorLabel = formatSafeEmail(resolvedEmail, 'Ghani Owner (Protected)');
+          void logActivity(
+            'Admin Sign-In',
+            `${safeActorLabel || activeUser.uid} signed in via ${snapshot.signInProvider || 'firebase'} with role ${resolvedRole}`,
+            'login',
+            {
+              uid: activeUser.uid,
+              email: safeActorLabel || 'admin@ghanishop.com',
+              role: resolvedRole,
+            }
+          );
+        }
+      }
+
+      if (isVerified) {
+        const userRef = doc(db, 'users', activeUser.uid);
+        try {
+          const snap = await getDoc(userRef);
+          if (!snap.exists()) {
+            const newProfile = {
+              uid: activeUser.uid,
+              displayName: (activeUser.displayName || 'Valued Customer').slice(0, 100),
+              email: (resolvedEmail || 'customer@ghanishop.com').slice(0, 150),
+              phone: '',
+              country: '',
+              city: '',
+              address: '',
+              savedAddresses: [],
+              favorites: localFavoritesRef.current.slice(0, 50),
+              role: 'customer',
+              isBlocked: false,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            };
+            await setDoc(userRef, newProfile);
+          }
+        } catch (error) {
+          handleFirestoreError(error, OperationType.WRITE, `users/${activeUser.uid}`);
+        }
+      }
+
       setAuthReady(true);
+      return snapshot;
+    },
+    []
+  );
+
+  // Auth listener, profile reload, forced token refresh, invite claim & login audit
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (nextUser) => {
+      void syncUserAndAdminState(nextUser);
     });
     return unsub;
-  }, []);
+  }, [syncUserAndAdminState]);
 
   // User profile live listener
   useEffect(() => {
@@ -836,19 +1092,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [settings.deliveryAreas, selectedDeliveryAreaId]);
 
-  // Orders listener (auth-gated)
+  // Orders & Transactions listeners (auth-gated)
   useEffect(() => {
     if (!authReady || !user) {
       setOrders([]);
+      setTransactions([]);
       return;
     }
-    const path = 'orders';
-    const q = isAdmin
-      ? query(collection(db, path), limit(250))
-      : query(collection(db, path), where('userId', '==', user.uid), limit(100));
+    const ordersPath = 'orders';
+    const ordersQuery = isAdmin
+      ? query(collection(db, ordersPath), limit(250))
+      : query(collection(db, ordersPath), where('userId', '==', user.uid), limit(100));
 
-    const unsub = onSnapshot(
-      q,
+    const unsubOrders = onSnapshot(
+      ordersQuery,
       (snap) => {
         const list = snap.docs.map((d) => ({
           id: d.id,
@@ -862,10 +1119,38 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setOrders(list);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, path);
+        handleFirestoreError(error, OperationType.LIST, ordersPath);
       }
     );
-    return unsub;
+
+    const txPath = 'transactions';
+    const txQuery = isAdmin
+      ? query(collection(db, txPath), limit(250))
+      : query(collection(db, txPath), where('userId', '==', user.uid), limit(100));
+
+    const unsubTx = onSnapshot(
+      txQuery,
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<TransactionRecord, 'id'>),
+        }));
+        list.sort((a, b) => {
+          const at = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          const bt = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          return bt - at;
+        });
+        setTransactions(list);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, txPath);
+      }
+    );
+
+    return () => {
+      unsubOrders();
+      unsubTx();
+    };
   }, [authReady, user?.uid, isAdmin]);
 
   // Admin-only listeners (Coupons, Customers, Admins)
@@ -1045,12 +1330,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return userProfile ? userProfile.favorites : localFavorites;
   }, [userProfile, localFavorites]);
 
+  const legacyNonPkrProducts = useMemo(() => {
+    return firestoreProducts.filter(
+      (p) => p.currencyCode !== 'PKR' && p.discountedPrice > 0 && p.discountedPrice < 2500
+    );
+  }, [firestoreProducts]);
+
   const formatPrice = useCallback(
-    (amount: number) => {
-      const symbol = settings.currencySymbol || '$';
-      return `${symbol}${amount.toLocaleString('en-US', {
-        minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
-        maximumFractionDigits: 2,
+    (amount: number, overrideCurrencyCode?: string) => {
+      const useUsdLegacy = overrideCurrencyCode === 'USD';
+      const symbol = useUsdLegacy
+        ? '$'
+        : settings.currencySymbol && settings.currencySymbol.trim() !== '$'
+          ? settings.currencySymbol
+          : 'Rs. ';
+      const numeric = Number.isFinite(amount) ? amount : 0;
+      const hasFraction = numeric % 1 !== 0 && !symbol.toLowerCase().includes('rs');
+      return `${symbol}${numeric.toLocaleString('en-US', {
+        minimumFractionDigits: hasFraction ? 2 : 0,
+        maximumFractionDigits: hasFraction ? 2 : 0,
       })}`;
     },
     [settings.currencySymbol]
@@ -1217,7 +1515,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         : [...favorites, productId].slice(0, 50);
 
       setLocalFavorites(next);
-      if (user && user.emailVerified) {
+      if (user && authSnapshot?.isAccountVerified) {
         const path = `users/${user.uid}`;
         try {
           await updateDoc(doc(db, 'users', user.uid), {
@@ -1230,35 +1528,116 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       notify(exists ? 'Removed from favorites.' : 'Saved to favorites.', 'info');
     },
-    [favorites, user, notify]
+    [favorites, user, authSnapshot, notify]
   );
 
   const signInWithGoogle = useCallback(async () => {
     try {
       googleProvider.setCustomParameters({ prompt: 'select_account' });
       const cred = await signInWithPopup(auth, googleProvider);
-      const email = getResolvedUserEmail(cred.user);
-      notify(`Signed in as ${email || cred.user.displayName || 'User'}.`, 'success');
-      return cred.user;
+      const snapshot = await syncUserAndAdminState(cred.user);
+      const email = snapshot?.email || getResolvedUserEmail(cred.user);
+      const label = isOwnerAccountEmail(email)
+        ? 'Ghani Owner (Super Admin)'
+        : formatSafeEmail(email) || cred.user.displayName || 'User';
+      notify(`Signed in as ${label}.`, 'success');
+      return auth.currentUser ?? cred.user;
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Sign-in cancelled or failed.';
       notify(msg, 'error');
       return null;
     }
-  }, [notify]);
+  }, [syncUserAndAdminState, notify]);
 
   const switchGoogleAccount = useCallback(async () => {
     try {
       await signOut(auth);
       googleProvider.setCustomParameters({ prompt: 'select_account' });
       const cred = await signInWithPopup(auth, googleProvider);
-      const email = getResolvedUserEmail(cred.user);
-      notify(`Switched account to ${email || cred.user.displayName || 'User'}.`, 'success');
-      return cred.user;
+      const snapshot = await syncUserAndAdminState(cred.user);
+      const email = snapshot?.email || getResolvedUserEmail(cred.user);
+      const label = isOwnerAccountEmail(email)
+        ? 'Ghani Owner (Super Admin)'
+        : formatSafeEmail(email) || cred.user.displayName || 'User';
+      notify(`Switched account to ${label}.`, 'success');
+      return auth.currentUser ?? cred.user;
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Account switch cancelled or failed.';
       notify(msg, 'error');
       return null;
+    }
+  }, [syncUserAndAdminState, notify]);
+
+  const reauthenticateWithGoogle = useCallback(async () => {
+    const current = auth.currentUser;
+    if (!current) {
+      return await signInWithGoogle();
+    }
+    try {
+      googleProvider.setCustomParameters({ prompt: 'select_account' });
+      let activeUser: User = current;
+      try {
+        const cred = await reauthenticateWithPopup(current, googleProvider);
+        activeUser = cred.user;
+      } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        if (
+          code === 'auth/user-mismatch' ||
+          code === 'auth/credential-already-in-use' ||
+          code === 'auth/operation-not-allowed'
+        ) {
+          await signOut(auth);
+          const freshCred = await signInWithPopup(auth, googleProvider);
+          activeUser = freshCred.user;
+        } else {
+          throw err;
+        }
+      }
+
+      const snapshot = await syncUserAndAdminState(activeUser);
+      const email = snapshot?.email || getResolvedUserEmail(activeUser);
+      const label = formatSafeIdentityName(activeUser.displayName, email);
+      if (snapshot?.isAccountVerified) {
+        notify(`Google authentication verified for ${label}.`, 'success');
+      } else {
+        notify(`Re-authenticated ${label}, but verification is still pending.`, 'info');
+      }
+      return auth.currentUser ?? activeUser;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Google re-authentication failed.';
+      notify(msg, 'error');
+      return null;
+    }
+  }, [signInWithGoogle, syncUserAndAdminState, notify]);
+
+  const refreshAuthSession = useCallback(async () => {
+    const current = auth.currentUser;
+    if (!current) return null;
+    const snapshot = await syncUserAndAdminState(current);
+    const label = formatSafeIdentityName(current.displayName, snapshot?.email);
+    if (snapshot?.isAccountVerified) {
+      notify(`Session & token refreshed for ${label}.`, 'success');
+    } else {
+      notify('Session refreshed. Sign in with a verified Google account to verify.', 'info');
+    }
+    return snapshot;
+  }, [syncUserAndAdminState, notify]);
+
+  const sendVerificationEmailToUser = useCallback(async () => {
+    const current = auth.currentUser;
+    if (!current) {
+      notify('Sign in first to send a verification email.', 'error');
+      return;
+    }
+    try {
+      await sendEmailVerification(current);
+      const targetLabel = isOwnerAccountEmail(current.email)
+        ? 'your authorized owner account'
+        : current.email || 'your email';
+      notify(`Verification link sent to ${targetLabel}.`, 'success');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Unable to send verification email.';
+      notify(msg, 'error');
     }
   }, [notify]);
 
@@ -1299,9 +1678,78 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [user, notify]
   );
 
+  const createGatewayPaymentIntent = useCallback(
+    async (amountPkr: number, paymentMethod: PaymentMethod, orderNumber: string) => {
+      if (!user) throw new Error('Sign in required to initialize payment.');
+      const idToken = await user.getIdToken(true);
+      const res = await fetch('/api/payments/create-intent', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          amountPkr,
+          paymentMethod,
+          orderNumber,
+        }),
+      });
+      const json = (await res.json()) as {
+        clientSecret?: string;
+        paymentIntentId?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.clientSecret || !json.paymentIntentId) {
+        throw new Error(json.error || 'Unable to start payment session.');
+      }
+      return {
+        clientSecret: json.clientSecret,
+        paymentIntentId: json.paymentIntentId,
+      };
+    },
+    [user]
+  );
+
+  const verifyGatewayPayment = useCallback(
+    async (paymentIntentId: string, expectedAmountPkr: number, requestedMethod: PaymentMethod) => {
+      if (!user) throw new Error('Sign in required to verify payment.');
+      const idToken = await user.getIdToken(true);
+      const res = await fetch('/api/payments/verify', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          paymentIntentId,
+          expectedAmountPkr,
+          requestedMethod,
+        }),
+      });
+      const json = (await res.json()) as {
+        verified?: boolean;
+        transactionRef?: string;
+        gatewayProvider?: string;
+        paymentBrand?: string;
+        cardLast4?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.verified || !json.transactionRef) {
+        throw new Error(json.error || 'Payment verification failed on server.');
+      }
+      return {
+        transactionRef: json.transactionRef,
+        gatewayProvider: json.gatewayProvider || 'Stripe',
+        paymentBrand: json.paymentBrand || 'Card',
+        cardLast4: json.cardLast4 || '',
+      };
+    },
+    [user]
+  );
+
   const placeOrder = useCallback(
     async (payload: CheckoutPayload): Promise<Order> => {
-      if (!user || !user.emailVerified) {
+      if (!user || !authSnapshot?.isAccountVerified) {
         throw new Error('Please sign in with Google to place and track your order.');
       }
       if (userProfile?.isBlocked) {
@@ -1314,20 +1762,43 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const now = new Date();
       const datePart = `${String(now.getFullYear()).slice(-2)}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
       const randPart = Math.random().toString(36).substring(2, 6).toUpperCase();
-      const orderNumber = `GHN-${datePart}-${randPart}`;
+      const orderNumber = payload.orderNumberOverride || `GHN-${datePart}-${randPart}`;
       const orderId = orderNumber.toLowerCase();
+
+      const isOnlineGatewayMethod =
+        payload.paymentMethod === 'Debit Card' ||
+        payload.paymentMethod === 'Credit Card' ||
+        payload.paymentMethod === 'Apple Pay';
+
+      const paymentStatus: PaymentStatus =
+        payload.paymentMeta?.paymentStatus || (isOnlineGatewayMethod ? 'paid' : 'pending');
 
       const orderDoc = {
         orderNumber,
         userId: user.uid,
         customerName: payload.customerName.trim().slice(0, 120),
         customerPhone: payload.customerPhone.trim().slice(0, 30),
-        customerEmail: payload.customerEmail.trim().slice(0, 150),
+        customerEmail: formatSafeEmail(payload.customerEmail.trim(), 'concierge@ghanionlineshop.com').slice(0, 150),
         country: payload.country.trim().slice(0, 80),
         city: payload.city.trim().slice(0, 80),
         address: payload.address.trim().slice(0, 350),
         orderNotes: payload.orderNotes.trim().slice(0, 500),
         paymentMethod: payload.paymentMethod,
+        currencyCode: 'PKR',
+        paymentStatus,
+        refundStatus: 'none' as RefundStatus,
+        ...(payload.paymentMeta?.transactionRef
+          ? { transactionRef: payload.paymentMeta.transactionRef.slice(0, 120) }
+          : {}),
+        ...(payload.paymentMeta?.gatewayProvider
+          ? { gatewayProvider: payload.paymentMeta.gatewayProvider.slice(0, 60) }
+          : {}),
+        ...(payload.paymentMeta?.paymentBrand
+          ? { paymentBrand: payload.paymentMeta.paymentBrand.slice(0, 60) }
+          : {}),
+        ...(payload.paymentMeta?.cardLast4
+          ? { cardLast4: payload.paymentMeta.cardLast4.slice(0, 8) }
+          : {}),
         items: cart.slice(0, 30).map((item) => ({
           productId: item.productId,
           name: item.name.slice(0, 160),
@@ -1343,7 +1814,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         couponCode: appliedCoupon ? appliedCoupon.code : '',
         deliveryCharge,
         totalAmount: finalTotal,
-        status: 'New Order' as OrderStatus,
+        status: (paymentStatus === 'paid' ? 'Confirmed' : 'New Order') as OrderStatus,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -1353,6 +1824,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         await setDoc(doc(db, 'orders', orderId), orderDoc);
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, path);
+      }
+
+      // Record Transaction Ledger Entry
+      const txId = `tx-${orderId}`;
+      try {
+        await setDoc(doc(db, 'transactions', txId), {
+          userId: user.uid,
+          orderId,
+          orderNumber,
+          amount: finalTotal,
+          currencyCode: 'PKR',
+          paymentMethod: payload.paymentMethod,
+          gatewayProvider:
+            payload.paymentMeta?.gatewayProvider ||
+            (isOnlineGatewayMethod ? settings.paymentConfig?.cardGatewayProvider || 'Stripe' : 'Manual'),
+          transactionRef: payload.paymentMeta?.transactionRef || orderNumber,
+          paymentBrand: payload.paymentMeta?.paymentBrand || payload.paymentMethod,
+          cardLast4: payload.paymentMeta?.cardLast4 || '',
+          paymentStatus,
+          refundStatus: 'none' as RefundStatus,
+          refundedAmount: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, `transactions/${txId}`);
       }
 
       clearCart();
@@ -1365,7 +1862,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         updatedAt: { seconds: Math.floor(Date.now() / 1000) },
       };
     },
-    [user, userProfile, cart, subtotal, discountAmount, appliedCoupon, deliveryCharge, finalTotal, clearCart, notify]
+    [
+      user,
+      authSnapshot,
+      userProfile,
+      cart,
+      subtotal,
+      discountAmount,
+      appliedCoupon,
+      deliveryCharge,
+      finalTotal,
+      settings.paymentConfig,
+      clearCart,
+      notify,
+    ]
   );
 
   const cancelOwnOrder = useCallback(
@@ -1385,9 +1895,75 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [user, notify]
   );
 
+  const issueOrderRefund = useCallback(
+    async (order: Order) => {
+      if (!canAccessModule('orders') || !user) return;
+      if (!order.transactionRef) {
+        notify('This order does not have a gateway transaction reference to refund.', 'error');
+        return;
+      }
+      try {
+        const idToken = await user.getIdToken(true);
+        const resp = await fetch('/api/payments/refund', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            transactionRef: order.transactionRef,
+            amountPkr: order.totalAmount,
+          }),
+        });
+        const data = (await resp.json()) as {
+          refunded?: boolean;
+          refundId?: string;
+          refundStatus?: string;
+          refundedAmountPkr?: number;
+          error?: string;
+        };
+        if (!resp.ok || !data.refunded) {
+          throw new Error(data.error || 'Refund failed at payment gateway.');
+        }
+
+        await updateDoc(doc(db, 'orders', order.id), {
+          paymentStatus: 'refunded',
+          refundStatus: 'refunded',
+          refundedAmount: data.refundedAmountPkr || order.totalAmount,
+          status: 'Cancelled',
+          updatedAt: serverTimestamp(),
+        });
+
+        const txId = `tx-${order.id}`;
+        const txRef = doc(db, 'transactions', txId);
+        const txSnap = await getDoc(txRef);
+        if (txSnap.exists()) {
+          await updateDoc(txRef, {
+            paymentStatus: 'refunded',
+            refundStatus: 'refunded',
+            refundedAmount: data.refundedAmountPkr || order.totalAmount,
+            refundRef: data.refundId || '',
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        void logActivity(
+          'Issued Gateway Refund',
+          `Refunded ${formatPrice(data.refundedAmountPkr || order.totalAmount)} for ${order.orderNumber} (${data.refundId || order.transactionRef})`
+        );
+        notify(`Refund processed for ${order.orderNumber}.`, 'success');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Refund failed.';
+        notify(msg, 'error');
+        throw err;
+      }
+    },
+    [canAccessModule, user, logActivity, formatPrice, notify]
+  );
+
   const submitReview = useCallback(
     async (productId: string, rating: number, comment: string) => {
-      if (!user || !user.emailVerified) {
+      if (!user || !authSnapshot?.isAccountVerified) {
         notify('Please sign in with Google to submit a review.', 'error');
         return;
       }
@@ -1412,7 +1988,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(error, OperationType.CREATE, path);
       }
     },
-    [user, userProfile, notify]
+    [user, authSnapshot, userProfile, notify]
   );
 
   const subscribeNewsletter = useCallback(
@@ -1421,7 +1997,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!cleaned.includes('@') || cleaned.length < 5) {
         return { ok: false, message: 'Please enter a valid email address.' };
       }
-      if (!user || !user.emailVerified) {
+      if (!user || !authSnapshot?.isAccountVerified) {
         return {
           ok: false,
           message: 'Please sign in with Google to link newsletter alerts to your account.',
@@ -1435,13 +2011,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           email: cleaned,
           createdAt: serverTimestamp(),
         });
-        notify('Subscribed to Ghani Online Shop VIP drops.', 'success');
+        notify('Subscribed to GHANI-ONLINE STORE VIP drops.', 'success');
         return { ok: true, message: 'Subscribed to VIP releases and exclusive offers.' };
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, path);
       }
     },
-    [user, notify]
+    [user, authSnapshot, notify]
   );
 
   // Admin: Seed Official Storefront Catalog
@@ -1547,6 +2123,50 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isSuperAdmin, logActivity, notify]);
 
+  const migrateProductPricesToPkr = useCallback(
+    async (exchangeRate: number, productIds?: string[]) => {
+      if (!isSuperAdmin) {
+        notify('Only Super Admin can execute currency price migrations.', 'error');
+        return;
+      }
+      const rate = Number(exchangeRate);
+      if (!Number.isFinite(rate) || rate < 1 || rate > 10000) {
+        notify('Enter a valid conversion rate.', 'error');
+        return;
+      }
+      const targets = productIds
+        ? firestoreProducts.filter((p) => productIds.includes(p.id))
+        : legacyNonPkrProducts;
+
+      if (targets.length === 0) {
+        notify('No products selected for PKR price conversion.', 'info');
+        return;
+      }
+
+      const batch = writeBatch(db);
+      for (const prod of targets.slice(0, 150)) {
+        const nextOriginal = Math.round(prod.originalPrice * rate);
+        const nextDiscounted = Math.min(nextOriginal, Math.round(prod.discountedPrice * rate));
+        const nextPurchase =
+          prod.purchasePrice !== undefined ? Math.round(prod.purchasePrice * rate) : undefined;
+        batch.update(doc(db, 'products', prod.id), {
+          originalPrice: nextOriginal,
+          discountedPrice: nextDiscounted,
+          ...(nextPurchase !== undefined ? { purchasePrice: nextPurchase } : {}),
+          currencyCode: 'PKR',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      void logActivity(
+        'Migrated Prices to PKR',
+        `Converted ${targets.length} products using rate ${rate}x`
+      );
+      notify(`Converted ${targets.length} product prices to PKR.`, 'success');
+    },
+    [isSuperAdmin, firestoreProducts, legacyNonPkrProducts, logActivity, notify]
+  );
+
   const saveProduct = useCallback(
     async (input: Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
       if (!canAccessModule('products')) return;
@@ -1557,6 +2177,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       try {
         const existingSnap = await getDoc(doc(db, 'products', productId));
         const modelNumber = (input.modelNumber || '').trim().slice(0, 80);
+        const nameUr = (input.nameUr || '').trim().slice(0, 180);
+        const nameAr = (input.nameAr || '').trim().slice(0, 180);
+        const descriptionUr = (input.descriptionUr || '').trim().slice(0, 3000);
+        const descriptionAr = (input.descriptionAr || '').trim().slice(0, 3000);
         const purchasePrice =
           input.purchasePrice !== undefined && !Number.isNaN(Number(input.purchasePrice))
             ? Math.max(0, Number(input.purchasePrice))
@@ -1567,10 +2191,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
         const payload = {
           name: input.name.trim().slice(0, 160),
+          ...(nameUr ? { nameUr } : {}),
+          ...(nameAr ? { nameAr } : {}),
           ...(modelNumber ? { modelNumber } : {}),
           brand: input.brand.trim().slice(0, 60),
           category: input.category.trim().slice(0, 60),
           description: input.description.trim().slice(0, 3000),
+          ...(descriptionUr ? { descriptionUr } : {}),
+          ...(descriptionAr ? { descriptionAr } : {}),
+          currencyCode: input.currencyCode || 'PKR',
           ...(purchasePrice !== undefined ? { purchasePrice } : {}),
           originalPrice: Number(input.originalPrice),
           discountedPrice: Math.min(Number(input.originalPrice), Number(input.discountedPrice)),
@@ -1969,12 +2598,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           freeDeliveryThreshold: Math.max(0, Number(input.freeDeliveryThreshold) || 0),
           bankAccountDetails: (input.bankAccountDetails || '').trim().slice(0, 500),
           announcementText: (input.announcementText || '').trim().slice(0, 160),
-          currencySymbol: (input.currencySymbol || '$').trim().slice(0, 8) || '$',
-          storeName: (input.storeName || 'Ghani Online Shop').trim().slice(0, 80),
-          logoUrl: (input.logoUrl || '').trim().slice(0, 1000),
-          primaryColor: (input.primaryColor || '#111113').trim().slice(0, 20),
-          accentColor: (input.accentColor || '#C69C46').trim().slice(0, 20),
-          backgroundColor: (input.backgroundColor || '#FAFAFA').trim().slice(0, 20),
+          currencySymbol: (input.currencySymbol || 'Rs. ').trim().slice(0, 8) || 'Rs. ',
+          currencyCode: (input.currencyCode || 'PKR').trim().slice(0, 8) || 'PKR',
+          storeName: (input.storeName || 'GHANI-ONLINE STORE').trim().slice(0, 80),
+          logoUrl: (input.logoUrl || OFFICIAL_LOGO_URL).trim().slice(0, 1000),
+          primaryColor: (input.primaryColor || '#09090B').trim().slice(0, 20),
+          accentColor: (input.accentColor || '#DC2626').trim().slice(0, 20),
+          backgroundColor: (input.backgroundColor || '#FFFFFF').trim().slice(0, 20),
           fontFamily: (input.fontFamily || 'luxury').trim().slice(0, 60),
           navConfig: input.navConfig || DEFAULT_SETTINGS.navConfig,
           heroEyebrow: (input.heroEyebrow || '').trim().slice(0, 80),
@@ -2024,6 +2654,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const path = `admins/${record.uid}`;
       try {
         const existingSnap = await getDoc(doc(db, 'admins', record.uid));
+        const safeLabel = formatSafeEmail(record.email, 'Ghani Owner');
         await setDoc(doc(db, 'admins', record.uid), {
           uid: record.uid,
           email: record.email.trim().toLowerCase().slice(0, 150),
@@ -2034,8 +2665,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           createdAt: existingSnap.exists() ? existingSnap.data().createdAt : serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        void logActivity('Updated Admin Role', `${record.email} -> ${record.role} (active=${record.isActive})`);
-        notify(`Saved ${record.role.replace('_', ' ')} role for ${record.email}.`, 'success');
+        void logActivity('Updated Admin Role', `${safeLabel} -> ${record.role} (active=${record.isActive})`);
+        notify(`Saved ${record.role.replace('_', ' ')} role for ${safeLabel}.`, 'success');
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, path);
       }
@@ -2147,8 +2778,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!user?.email) return;
     try {
       await sendPasswordResetEmail(auth, user.email);
-      void logActivity('Password Reset Email Sent', `Triggered Firebase password reset for ${user.email}`);
-      notify(`Security link dispatched to ${user.email}.`, 'success');
+      const safeTarget = isOwnerAccountEmail(user.email)
+        ? 'your authorized owner account'
+        : user.email;
+      void logActivity('Password Reset Email Sent', `Triggered Firebase password reset for ${safeTarget}`);
+      notify(`Security link dispatched to ${safeTarget}.`, 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to send reset email.';
       notify(msg, 'error');
@@ -2158,7 +2792,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const exportBackupJson = useCallback((): string => {
     const snapshot = {
       exportedAt: new Date().toISOString(),
-      storeName: settings.storeName || 'Ghani Online Shop',
+      storeName: settings.storeName || 'GHANI-ONLINE STORE',
       settings,
       products: allProductsForAdmin,
       categories: allCategoriesForAdmin,
@@ -2306,6 +2940,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const value: StoreContextValue = {
     authReady,
     user,
+    authSnapshot,
     resolvedUserEmail,
     isAdmin,
     isSuperAdmin,
@@ -2323,6 +2958,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     allCampaignsForAdmin,
     cmsPages,
     orders,
+    transactions,
     customers,
     coupons,
     reviews,
@@ -2333,6 +2969,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     activityLogs,
     settings,
     isUsingSeedProducts,
+    legacyNonPkrProducts,
+    gatewayStatus,
+    refreshGatewayStatus,
+    language,
+    setLanguage,
+    isRtl,
+    t,
+    tCategory,
+    tOrderStatus,
+    tPaymentMethod,
+    tPaymentStatus,
+    tRefundStatus,
+    getLocalizedProduct,
     view,
     setView,
     activePageSlug,
@@ -2365,13 +3014,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     toggleFavorite,
     signInWithGoogle,
     switchGoogleAccount,
+    reauthenticateWithGoogle,
+    refreshAuthSession,
+    sendVerificationEmailToUser,
     signOutUser,
     updateCustomerProfile,
+    createGatewayPaymentIntent,
+    verifyGatewayPayment,
     placeOrder,
     cancelOwnOrder,
+    issueOrderRefund,
     submitReview,
     subscribeNewsletter,
     seedOfficialCatalog,
+    migrateProductPricesToPkr,
     saveProduct,
     deleteProduct,
     uploadProductImage,

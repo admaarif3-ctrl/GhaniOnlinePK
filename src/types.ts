@@ -1,3 +1,5 @@
+export type LanguageCode = 'en' | 'ur' | 'ar';
+
 export type OrderStatus =
   | 'New Order'
   | 'Confirmed'
@@ -9,7 +11,14 @@ export type OrderStatus =
 export type PaymentMethod =
   | 'Cash on Delivery'
   | 'Bank Transfer'
+  | 'Debit Card'
+  | 'Credit Card'
+  | 'Apple Pay'
   | 'Online Card Payment';
+
+export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded';
+
+export type RefundStatus = 'none' | 'requested' | 'refunded' | 'failed';
 
 export type AppView =
   | 'home'
@@ -71,10 +80,15 @@ export interface ProductSpecifications {
 export interface Product {
   id: string;
   name: string;
+  nameUr?: string;
+  nameAr?: string;
   modelNumber?: string;
   brand: string;
   category: string;
   description: string;
+  descriptionUr?: string;
+  descriptionAr?: string;
+  currencyCode?: string;
   purchasePrice?: number;
   originalPrice: number;
   discountedPrice: number;
@@ -179,6 +193,7 @@ export interface UserProfile {
   favorites: string[];
   role: 'customer';
   isBlocked?: boolean;
+  preferredLanguage?: LanguageCode;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -206,6 +221,14 @@ export interface Order {
   address: string;
   orderNotes: string;
   paymentMethod: PaymentMethod;
+  currencyCode?: string;
+  paymentStatus?: PaymentStatus;
+  refundStatus?: RefundStatus;
+  transactionRef?: string;
+  gatewayProvider?: string;
+  paymentBrand?: string;
+  cardLast4?: string;
+  refundedAmount?: number;
   items: OrderItem[];
   subtotal: number;
   discountAmount: number;
@@ -213,6 +236,27 @@ export interface Order {
   deliveryCharge: number;
   totalAmount: number;
   status: OrderStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface TransactionRecord {
+  id: string;
+  userId: string;
+  orderId: string;
+  orderNumber: string;
+  amount: number;
+  currencyCode: string;
+  paymentMethod: PaymentMethod;
+  gatewayProvider: string;
+  transactionRef: string;
+  paymentBrand?: string;
+  cardLast4?: string;
+  paymentStatus: PaymentStatus;
+  refundStatus: RefundStatus;
+  refundedAmount?: number;
+  refundRef?: string;
+  errorMessage?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -262,9 +306,15 @@ export interface PaymentConfig {
   enableCOD: boolean;
   enableBankTransfer: boolean;
   enableOnlineCard: boolean;
+  enableDebitCard?: boolean;
+  enableCreditCard?: boolean;
+  enableApplePay?: boolean;
   cardGatewayProvider: string;
   cardPublicKey: string;
   cardInstructions: string;
+  appleMerchantId?: string;
+  appleMerchantName?: string;
+  applePayInstructions?: string;
 }
 
 export interface SocialLinks {
@@ -319,6 +369,7 @@ export interface StoreSettings {
   bankAccountDetails: string;
   announcementText: string;
   currencySymbol: string;
+  currencyCode?: string;
   storeName?: string;
   logoUrl?: string;
   primaryColor?: string;

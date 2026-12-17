@@ -28,6 +28,9 @@ export function ProductDetailModal() {
     signInWithGoogle,
     settings,
     formatPrice,
+    t,
+    tCategory,
+    getLocalizedProduct,
   } = useStore();
 
   const [activeImageIdx, setActiveImageIdx] = useState(0);
@@ -55,6 +58,7 @@ export function ProductDetailModal() {
 
   if (!selectedProduct) return null;
 
+  const localized = getLocalizedProduct(selectedProduct);
   const isFav = favorites.includes(selectedProduct.id);
   const hasDiscount = selectedProduct.originalPrice > selectedProduct.discountedPrice;
   const savingsPct = hasDiscount
@@ -92,20 +96,20 @@ export function ProductDetailModal() {
       onClick={() => setSelectedProduct(null)}
     >
       <div
-        className="bg-white w-full max-w-5xl rounded-2xl border border-[#E7E5DF] shadow-2xl overflow-hidden my-4 animate-settle"
+        className="bg-white w-full max-w-5xl rounded-2xl border border-[#E4E4E7] shadow-2xl overflow-hidden my-4 animate-settle"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Modal Header */}
-        <div className="px-6 py-4 border-b border-[#E7E5DF] flex items-center justify-between gap-4">
+        <div className="px-6 py-4 border-b border-[#E4E4E7] flex items-center justify-between gap-4">
           <p className="text-xs uppercase tracking-wider text-[#71717A] truncate">
-            {selectedProduct.brand} · {selectedProduct.category}
-            {selectedProduct.modelNumber ? ` · Model ${selectedProduct.modelNumber}` : ''}
+            {selectedProduct.brand} · {tCategory(selectedProduct.category)}
+            {selectedProduct.modelNumber ? ` · ${selectedProduct.modelNumber}` : ''}
           </p>
           <button
             type="button"
             onClick={() => setSelectedProduct(null)}
             aria-label="Close product details"
-            className="p-2 rounded-lg text-[#52525B] hover:bg-[#F4F3EF] hover:text-[#111113] transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-[#52525B] hover:bg-[#F4F4F5] hover:text-[#09090B] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -115,11 +119,11 @@ export function ProductDetailModal() {
         <div className="grid lg:grid-cols-12 gap-8 p-6 sm:p-8">
           {/* Left Sticky Gallery */}
           <div className="lg:col-span-6 space-y-4">
-            <div className="aspect-[4/3] rounded-2xl overflow-hidden bg-[#F4F3EF] border border-[#E7E5DF]">
+            <div className="aspect-[4/3] rounded-2xl overflow-hidden bg-[#F4F4F5] border border-[#E4E4E7]">
               <ProductImage
                 src={selectedProduct.images[activeImageIdx] || selectedProduct.images[0]}
-                alt={selectedProduct.name}
-                fallbackLabel={selectedProduct.name}
+                alt={localized.name}
+                fallbackLabel={localized.name}
               />
             </div>
 
@@ -132,28 +136,28 @@ export function ProductDetailModal() {
                     onClick={() => setActiveImageIdx(idx)}
                     className={`w-20 h-16 rounded-xl overflow-hidden border-2 transition-all shrink-0 cursor-pointer ${
                       activeImageIdx === idx
-                        ? 'border-[#C69C46]'
-                        : 'border-[#E7E5DF] opacity-75 hover:opacity-100'
+                        ? 'border-[#DC2626]'
+                        : 'border-[#E4E4E7] opacity-75 hover:opacity-100'
                     }`}
                   >
-                    <ProductImage src={img} alt={`${selectedProduct.name} view ${idx + 1}`} />
+                    <ProductImage src={img} alt={`${localized.name} ${idx + 1}`} />
                   </button>
                 ))}
               </div>
             )}
 
             {/* Technical Specifications */}
-            <div className="bg-[#FAFAFA] border border-[#E7E5DF] rounded-2xl p-5">
-              <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-[#111113] mb-3">
-                Technical Specifications
+            <div className="bg-[#FAFAFA] border border-[#E4E4E7] rounded-2xl p-5">
+              <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-[#09090B] mb-3">
+                {t('specifications')}
               </h3>
-              <dl className="divide-y divide-[#E7E5DF] text-sm">
+              <dl className="divide-y divide-[#E4E4E7] text-sm">
                 {Object.entries(selectedProduct.specifications)
                   .filter(([, val]) => Boolean(val))
                   .map(([key, val]) => (
                     <div key={key} className="py-2.5 flex justify-between gap-4">
                       <dt className="text-[#71717A] capitalize shrink-0">{key}</dt>
-                      <dd className="text-[#111113] font-medium text-right">{val}</dd>
+                      <dd className="text-[#09090B] font-medium text-end">{val}</dd>
                     </div>
                   ))}
               </dl>
@@ -162,50 +166,50 @@ export function ProductDetailModal() {
 
           {/* Right Purchase Module */}
           <div className="lg:col-span-6 flex flex-col">
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#111113] leading-tight mb-2">
-              {selectedProduct.name}
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#09090B] leading-tight mb-2">
+              {localized.name}
             </h2>
 
             <div className="flex flex-wrap items-center gap-3 text-sm text-[#52525B] mb-5">
-              <span className="inline-flex items-center gap-1 font-semibold text-[#111113]">
-                <Star className="w-4 h-4 fill-[#C69C46] text-[#C69C46]" />
+              <span className="inline-flex items-center gap-1 font-semibold text-[#09090B]">
+                <Star className="w-4 h-4 fill-[#DC2626] text-[#DC2626]" />
                 <span className="tabular-nums">{selectedProduct.rating.toFixed(1)}</span>
               </span>
               <span aria-hidden="true">·</span>
-              <span>{selectedProduct.reviewCount} verified reviews</span>
+              <span>{selectedProduct.reviewCount} {t('customerReviewsHeading')}</span>
               <span aria-hidden="true">·</span>
               <span className={selectedProduct.stock > 0 ? 'text-emerald-700 font-medium' : 'text-red-600 font-medium'}>
                 {selectedProduct.stock > 0
-                  ? `In Stock (${selectedProduct.stock} units)`
-                  : 'Currently Out of Stock'}
+                  ? `${t('inStock')} (${selectedProduct.stock})`
+                  : t('outOfStock')}
               </span>
             </div>
 
-            <div className="flex items-baseline gap-3 pb-5 mb-5 border-b border-[#E7E5DF]">
-              <span className="font-display text-3xl font-semibold text-[#111113] tabular-nums">
+            <div className="flex items-baseline gap-3 pb-5 mb-5 border-b border-[#E4E4E7]">
+              <span className="font-display text-3xl font-semibold text-[#09090B] tabular-nums ltr-price">
                 {formatPrice(selectedProduct.discountedPrice)}
               </span>
               {hasDiscount && (
                 <>
-                  <span className="text-lg text-[#A1A1AA] line-through tabular-nums">
+                  <span className="text-lg text-[#A1A1AA] line-through tabular-nums ltr-price">
                     {formatPrice(selectedProduct.originalPrice)}
                   </span>
-                  <span className="text-xs font-semibold text-[#9E7D38]">
-                    Save {savingsPct}%
+                  <span className="text-xs font-semibold text-[#DC2626]">
+                    {t('saveAmount')} {savingsPct}%
                   </span>
                 </>
               )}
             </div>
 
             <p className="text-sm text-[#3F3F46] leading-relaxed mb-6">
-              {selectedProduct.description}
+              {localized.description}
             </p>
 
             {/* Color Selection */}
             {selectedProduct.colors.length > 0 && (
               <div className="mb-5">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#52525B] mb-2">
-                  Finish: <span className="text-[#111113]">{selectedColor}</span>
+                  {t('color')}: <span className="text-[#09090B]">{selectedColor}</span>
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {selectedProduct.colors.map((color) => (
@@ -215,8 +219,8 @@ export function ProductDetailModal() {
                       onClick={() => setSelectedColor(color)}
                       className={`px-3.5 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                         selectedColor === color
-                          ? 'bg-[#111113] text-white border-[#111113]'
-                          : 'bg-white text-[#111113] border-[#E7E5DF] hover:border-[#111113]'
+                          ? 'bg-[#09090B] text-white border-[#09090B]'
+                          : 'bg-white text-[#09090B] border-[#E4E4E7] hover:border-[#09090B]'
                       }`}
                     >
                       {color}
@@ -230,13 +234,13 @@ export function ProductDetailModal() {
             {selectedProduct.ramOptions && selectedProduct.ramOptions.length > 0 && (
               <div className="mb-5">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#52525B] mb-2">
-                  Memory (RAM)
+                  {t('ram')}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {selectedProduct.ramOptions.map((ram) => (
                     <span
                       key={ram}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[#E7E5DF] bg-[#FAFAFA] text-[#111113]"
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[#E4E4E7] bg-[#FAFAFA] text-[#09090B]"
                     >
                       {ram}
                     </span>
@@ -249,7 +253,7 @@ export function ProductDetailModal() {
             {selectedProduct.storageOptions.length > 0 && (
               <div className="mb-6">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#52525B] mb-2">
-                  Capacity / Edition: <span className="text-[#111113]">{selectedStorage}</span>
+                  {t('storage')}: <span className="text-[#09090B]">{selectedStorage}</span>
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {selectedProduct.storageOptions.map((opt) => (
@@ -259,8 +263,8 @@ export function ProductDetailModal() {
                       onClick={() => setSelectedStorage(opt)}
                       className={`px-4 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                         selectedStorage === opt
-                          ? 'bg-[#111113] text-[#DFBE6F] border-[#111113]'
-                          : 'bg-white text-[#111113] border-[#E7E5DF] hover:border-[#111113]'
+                          ? 'bg-[#09090B] text-white border-[#DC2626]'
+                          : 'bg-white text-[#09090B] border-[#E4E4E7] hover:border-[#09090B]'
                       }`}
                     >
                       {opt}
@@ -272,12 +276,12 @@ export function ProductDetailModal() {
 
             {/* Quantity & Primary CTAs */}
             <div className="flex flex-wrap items-center gap-3 mb-5">
-              <div className="inline-flex items-center border border-[#E7E5DF] rounded-lg bg-[#FAFAFA]">
+              <div className="inline-flex items-center border border-[#E4E4E7] rounded-lg bg-[#FAFAFA]">
                 <button
                   type="button"
                   onClick={() => setQty((q) => Math.max(1, q - 1))}
                   aria-label="Decrease quantity"
-                  className="p-3 text-[#111113] hover:bg-[#F4F3EF] rounded-l-lg cursor-pointer"
+                  className="p-3 text-[#09090B] hover:bg-[#F4F4F5] rounded-s-lg cursor-pointer"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
@@ -286,7 +290,7 @@ export function ProductDetailModal() {
                   type="button"
                   onClick={() => setQty((q) => Math.min(Math.max(1, selectedProduct.stock), q + 1))}
                   aria-label="Increase quantity"
-                  className="p-3 text-[#111113] hover:bg-[#F4F3EF] rounded-r-lg cursor-pointer"
+                  className="p-3 text-[#09090B] hover:bg-[#F4F4F5] rounded-e-lg cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
@@ -299,30 +303,30 @@ export function ProductDetailModal() {
                   addToCart(selectedProduct, selectedColor, selectedStorage, qty);
                   setSelectedProduct(null);
                 }}
-                className="flex-1 min-w-[160px] inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-lg bg-[#111113] text-white text-sm font-semibold hover:bg-[#27272A] disabled:bg-[#E4E4E7] disabled:text-[#A1A1AA] transition-colors cursor-pointer"
+                className="flex-1 min-w-[160px] inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-lg bg-[#09090B] text-white text-sm font-semibold hover:bg-[#27272A] disabled:bg-[#E4E4E7] disabled:text-[#A1A1AA] transition-colors cursor-pointer"
               >
-                <ShoppingBag className="w-4 h-4 text-[#DFBE6F]" />
-                Add to Bag
+                <ShoppingBag className="w-4 h-4 text-[#EF4444]" />
+                {t('addToCart')}
               </button>
 
               <button
                 type="button"
                 disabled={selectedProduct.stock <= 0}
                 onClick={handleBuyNow}
-                className="inline-flex items-center justify-center px-5 py-3.5 rounded-lg bg-[#C69C46] text-[#111113] text-sm font-semibold hover:bg-[#DFBE6F] disabled:bg-[#E4E4E7] disabled:text-[#A1A1AA] transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center px-5 py-3.5 rounded-lg bg-[#DC2626] text-white text-sm font-semibold hover:bg-[#B91C1C] disabled:bg-[#E4E4E7] disabled:text-[#A1A1AA] transition-colors cursor-pointer"
               >
-                Buy Now
+                {t('proceedToCheckout')}
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 pb-6 border-b border-[#E7E5DF]">
+            <div className="flex flex-wrap items-center gap-3 pb-6 border-b border-[#E4E4E7]">
               <button
                 type="button"
                 onClick={() => void toggleFavorite(selectedProduct.id)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#E7E5DF] text-xs font-medium text-[#111113] hover:bg-[#F4F3EF] cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#E4E4E7] text-xs font-medium text-[#09090B] hover:bg-[#F4F4F5] cursor-pointer"
               >
-                <Heart className={`w-4 h-4 ${isFav ? 'fill-[#C69C46] text-[#C69C46]' : ''}`} />
-                {isFav ? 'Saved in Favorites' : 'Save to Favorites'}
+                <Heart className={`w-4 h-4 ${isFav ? 'fill-[#DC2626] text-[#DC2626]' : ''}`} />
+                {t('wishlistTab')}
               </button>
 
               <a
@@ -332,36 +336,36 @@ export function ProductDetailModal() {
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-800 hover:bg-emerald-100 transition-colors"
               >
                 <MessageCircle className="w-4 h-4" />
-                Ask on WhatsApp
+                WhatsApp
               </a>
             </div>
 
             {/* Trust Summary */}
             <div className="py-4 space-y-2 text-xs text-[#52525B]">
               <p className="flex items-center gap-2">
-                <Check className="w-4 h-4 text-[#9E7D38]" />
-                Cash on Delivery &amp; Verified Bank Transfer supported
+                <Check className="w-4 h-4 text-[#DC2626]" />
+                {t('currencyPkrNotice')}
               </p>
               <p className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#9E7D38]" />
-                Factory-sealed authentic unit with official warranty
+                <ShieldCheck className="w-4 h-4 text-[#DC2626]" />
+                {t('verifiedWarranty')}
               </p>
             </div>
 
             {/* Product Customer Reviews & Review Submission */}
-            <div className="mt-4 pt-5 border-t border-[#E7E5DF]">
-              <h3 className="font-display text-base font-semibold text-[#111113] mb-3">
-                Customer Reviews ({productReviews.length})
+            <div className="mt-4 pt-5 border-t border-[#E4E4E7]">
+              <h3 className="font-display text-base font-semibold text-[#09090B] mb-3">
+                {t('customerReviewsHeading')} ({productReviews.length})
               </h3>
 
               {productReviews.length > 0 && (
-                <div className="space-y-3 mb-5 max-h-48 overflow-y-auto pr-1">
+                <div className="space-y-3 mb-5 max-h-48 overflow-y-auto pe-1">
                   {productReviews.map((rev) => (
-                    <div key={rev.id} className="p-3.5 rounded-xl bg-[#FAFAFA] border border-[#E7E5DF]">
+                    <div key={rev.id} className="p-3.5 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7]">
                       <div className="flex items-center justify-between mb-1">
-                        <span className="text-xs font-semibold text-[#111113]">{rev.authorName}</span>
-                        <span className="inline-flex items-center gap-0.5 text-xs text-[#9E7D38] font-medium">
-                          <Star className="w-3.5 h-3.5 fill-[#C69C46] text-[#C69C46]" />
+                        <span className="text-xs font-semibold text-[#09090B]">{rev.authorName}</span>
+                        <span className="inline-flex items-center gap-0.5 text-xs text-[#DC2626] font-medium">
+                          <Star className="w-3.5 h-3.5 fill-[#DC2626] text-[#DC2626]" />
                           {rev.rating}.0
                         </span>
                       </div>
@@ -372,9 +376,9 @@ export function ProductDetailModal() {
               )}
 
               {user ? (
-                <form onSubmit={handleReviewSubmit} className="space-y-3 bg-[#FAFAFA] p-4 rounded-xl border border-[#E7E5DF]">
+                <form onSubmit={handleReviewSubmit} className="space-y-3 bg-[#FAFAFA] p-4 rounded-xl border border-[#E4E4E7]">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[#111113]">Write a Review</span>
+                    <span className="text-xs font-semibold text-[#09090B]">{t('writeReview')}</span>
                     <div className="flex items-center gap-1">
                       {[1, 2, 3, 4, 5].map((star) => (
                         <button
@@ -386,7 +390,7 @@ export function ProductDetailModal() {
                           <Star
                             className={`w-4 h-4 ${
                               star <= ratingInput
-                                ? 'fill-[#C69C46] text-[#C69C46]'
+                                ? 'fill-[#DC2626] text-[#DC2626]'
                                 : 'text-[#D4D4D8]'
                             }`}
                           />
@@ -400,15 +404,15 @@ export function ProductDetailModal() {
                       required
                       value={commentInput}
                       onChange={(e) => setCommentInput(e.target.value)}
-                      placeholder="Share your experience with this device..."
-                      className="flex-1 px-3 py-2 rounded-lg bg-white border border-[#E7E5DF] text-xs focus:outline-none focus:border-[#111113]"
+                      placeholder={t('reviewPlaceholder')}
+                      className="flex-1 px-3 py-2 rounded-lg bg-white border border-[#E4E4E7] text-xs focus:outline-none focus:border-[#09090B]"
                     />
                     <button
                       type="submit"
                       disabled={submittingReview}
-                      className="px-4 py-2 rounded-lg bg-[#111113] text-white text-xs font-medium hover:bg-[#27272A] cursor-pointer"
+                      className="px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-medium hover:bg-[#27272A] cursor-pointer"
                     >
-                      {submittingReview ? 'Posting...' : 'Post'}
+                      {submittingReview ? '...' : t('submitReview')}
                     </button>
                   </div>
                 </form>
@@ -416,9 +420,9 @@ export function ProductDetailModal() {
                 <button
                   type="button"
                   onClick={() => void signInWithGoogle()}
-                  className="text-xs font-medium text-[#9E7D38] hover:underline cursor-pointer"
+                  className="text-xs font-medium text-[#DC2626] hover:underline cursor-pointer"
                 >
-                  Sign in with Google to leave a verified review
+                  {t('continueWithGoogle')}
                 </button>
               )}
             </div>
