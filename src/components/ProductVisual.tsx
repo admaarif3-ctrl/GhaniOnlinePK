@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Smartphone } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { OFFICIAL_LOGO_URL } from '../data/seedCatalog';
+import { OFFICIAL_LOGO_URL, resolveSafeLogoUrl } from '../data/seedCatalog';
 
 interface OfficialLogoMarkProps {
   sizeClass?: string;
@@ -17,8 +17,13 @@ export function OfficialLogoMark({
   alt,
 }: OfficialLogoMarkProps) {
   const { settings } = useStore();
-  const logoSrc = src?.trim() || settings.logoUrl?.trim() || OFFICIAL_LOGO_URL;
+  const candidateSrc = resolveSafeLogoUrl(src !== undefined ? src : settings.logoUrl);
+  const [logoSrc, setLogoSrc] = useState<string>(candidateSrc);
   const storeName = alt?.trim() || settings.storeName || 'GHANI-ONLINE STORE';
+
+  useEffect(() => {
+    setLogoSrc(candidateSrc);
+  }, [candidateSrc]);
 
   return (
     <div
@@ -27,7 +32,14 @@ export function OfficialLogoMark({
       <img
         src={logoSrc}
         alt={storeName}
+        loading="eager"
+        decoding="async"
         referrerPolicy="no-referrer"
+        onError={() => {
+          if (logoSrc !== OFFICIAL_LOGO_URL) {
+            setLogoSrc(OFFICIAL_LOGO_URL);
+          }
+        }}
         className="w-full h-full object-contain"
       />
     </div>
@@ -43,7 +55,12 @@ export function BrandLogo({
 }) {
   const { settings } = useStore();
   const storeName = settings.storeName || 'GHANI-ONLINE STORE';
-  const logoSrc = settings.logoUrl?.trim() || OFFICIAL_LOGO_URL;
+  const candidateSrc = resolveSafeLogoUrl(settings.logoUrl);
+  const [logoSrc, setLogoSrc] = useState<string>(candidateSrc);
+
+  useEffect(() => {
+    setLogoSrc(candidateSrc);
+  }, [candidateSrc]);
 
   const dashIdx = storeName.indexOf(' ');
   const primaryPart = dashIdx > 0 ? storeName.slice(0, dashIdx) : storeName;
@@ -59,7 +76,14 @@ export function BrandLogo({
         <img
           src={logoSrc}
           alt={storeName}
+          loading="eager"
+          decoding="async"
           referrerPolicy="no-referrer"
+          onError={() => {
+            if (logoSrc !== OFFICIAL_LOGO_URL) {
+              setLogoSrc(OFFICIAL_LOGO_URL);
+            }
+          }}
           className="w-full h-full object-contain"
         />
       </span>

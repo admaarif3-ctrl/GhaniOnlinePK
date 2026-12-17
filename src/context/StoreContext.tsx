@@ -59,6 +59,7 @@ import {
   DEFAULT_REVIEWS,
   DEFAULT_SETTINGS,
   OFFICIAL_LOGO_URL,
+  resolveSafeLogoUrl,
 } from '../data/seedCatalog';
 import type {
   ActivityLog,
@@ -375,19 +376,37 @@ function slugifyId(input: string): string {
 
 function mergeSettingsWithDefaults(raw: Partial<StoreSettings> | null | undefined): StoreSettings {
   if (!raw) return DEFAULT_SETTINGS;
-  const legacyCurrency = !raw.currencySymbol || raw.currencySymbol.trim() === '$' || raw.currencySymbol.trim() === 'USD';
-  const isLegacyBrand = !raw.storeName || raw.storeName.trim() === 'Ghani Online Shop';
+  const legacyCurrency =
+    !raw.currencySymbol ||
+    raw.currencySymbol.trim() === '$' ||
+    raw.currencySymbol.trim() === 'USD' ||
+    raw.currencySymbol.trim() === 'PKR';
+  const trimmedName = (raw.storeName || '').trim();
+  const isLegacyBrand =
+    !trimmedName ||
+    trimmedName === 'Ghani Online Shop' ||
+    trimmedName === 'Ghani Online Mobile Shop';
   const isLegacyGoldAccent = !raw.accentColor || raw.accentColor.trim().toUpperCase() === '#C69C46';
-  const isLegacyPrimary = !raw.primaryColor || raw.primaryColor.trim().toUpperCase() === '#111113';
-  const isLegacyBg = !raw.backgroundColor || raw.backgroundColor.trim().toUpperCase() === '#FAFAFA';
+  const trimmedPrimary = (raw.primaryColor || '').trim().toUpperCase();
+  const isLegacyPrimary =
+    !trimmedPrimary || trimmedPrimary === '#111113' || trimmedPrimary === '#121113';
+  const trimmedBg = (raw.backgroundColor || '').trim().toUpperCase();
+  const isLegacyBg =
+    !trimmedBg || trimmedBg === '#FAFAFA' || trimmedBg === '#E7DFDF';
+  const hasLegacyUsdAnnouncement =
+    !raw.announcementText || raw.announcementText.includes('$299');
+
   return {
     ...DEFAULT_SETTINGS,
     ...raw,
     storeName: isLegacyBrand ? 'GHANI-ONLINE STORE' : raw.storeName!,
-    logoUrl: raw.logoUrl?.trim() ? raw.logoUrl : OFFICIAL_LOGO_URL,
+    logoUrl: resolveSafeLogoUrl(raw.logoUrl),
     primaryColor: isLegacyPrimary ? '#09090B' : raw.primaryColor!,
     accentColor: isLegacyGoldAccent ? '#DC2626' : raw.accentColor!,
     backgroundColor: isLegacyBg ? '#FFFFFF' : raw.backgroundColor!,
+    announcementText: hasLegacyUsdAnnouncement
+      ? DEFAULT_SETTINGS.announcementText
+      : raw.announcementText!,
     currencySymbol: legacyCurrency ? 'Rs. ' : raw.currencySymbol!,
     currencyCode: raw.currencyCode || 'PKR',
     sectionTitles: {
@@ -1067,6 +1086,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return unsub;
   }, []);
 
+  const needsSettingsRepairRef = useRef<Partial<StoreSettings> | null>(null);
+  const repairedSettingsOnceRef = useRef(false);
+
   // Storefront settings listener
   useEffect(() => {
     const path = 'settings/storefront';
@@ -1074,7 +1096,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       doc(db, 'settings', 'storefront'),
       (snap) => {
         if (snap.exists()) {
-          setSettings(mergeSettingsWithDefaults(snap.data() as StoreSettings));
+          const raw = snap.data() as Partial<StoreSettings>;
+          const safeLogo = resolveSafeLogoUrl(raw.logoUrl);
+          if ((raw.logoUrl || '').trim() !== safeLogo) {
+            needsSettingsRepairRef.current = raw;
+          } else {
+            needsSettingsRepairRef.current = null;
+          }
+          setSettings(mergeSettingsWithDefaults(raw));
         }
       },
       (error) => {
@@ -1083,6 +1112,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     );
     return unsub;
   }, []);
+
+  // Auto-heal broken/legacy logoUrl & brand tokens in Firestore once when Super Admin logs in
+  useEffect(() => {
+    if (!authReady || !isSuperAdmin || repairedSettingsOnceRef.current) return;
+    const raw = needsSettingsRepairRef.current;
+    if (!raw) return;
+    repairedSettingsOnceRef.current = true;
+    const merged = mergeSettingsWithDefaults(raw);
+    void updateDoc(doc(db, 'settings', 'storefront'), {
+      logoUrl: OFFICIAL_LOGO_URL,
+      storeName: merged.storeName || 'GHANI-ONLINE STORE',
+      primaryColor: merged.primaryColor || '#09090B',
+      accentColor: merged.accentColor || '#DC2626',
+      backgroundColor: merged.backgroundColor || '#FFFFFF',
+      currencySymbol: merged.currencySymbol || 'Rs. ',
+      announcementText: merged.announcementText || DEFAULT_SETTINGS.announcementText,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {
+      // Non-blocking: UI already enforces resolveSafeLogoUrl()
+    });
+  }, [authReady, isSuperAdmin, settings]);
 
   // Initialize selected delivery area once settings load
   useEffect(() => {
@@ -2601,7 +2651,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           currencySymbol: (input.currencySymbol || 'Rs. ').trim().slice(0, 8) || 'Rs. ',
           currencyCode: (input.currencyCode || 'PKR').trim().slice(0, 8) || 'PKR',
           storeName: (input.storeName || 'GHANI-ONLINE STORE').trim().slice(0, 80),
-          logoUrl: (input.logoUrl || OFFICIAL_LOGO_URL).trim().slice(0, 1000),
+          logoUrl: resolveSafeLogoUrl(input.logoUrl).slice(0, 1000),
           primaryColor: (input.primaryColor || '#09090B').trim().slice(0, 20),
           accentColor: (input.accentColor || '#DC2626').trim().slice(0, 20),
           backgroundColor: (input.backgroundColor || '#FFFFFF').trim().slice(0, 20),

@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { formatSafeEmail, formatSafeIdentityName, isOwnerAccountEmail } from '../../lib/firebase';
-import { DEFAULT_SETTINGS, HERO_BANNER_IMAGE, OFFICIAL_LOGO_URL } from '../../data/seedCatalog';
+import { DEFAULT_SETTINGS, HERO_BANNER_IMAGE, OFFICIAL_LOGO_URL, resolveSafeLogoUrl } from '../../data/seedCatalog';
 import { OfficialLogoMark } from '../ProductVisual';
 import type {
   AdminPermission,
@@ -119,7 +119,7 @@ export function AdminSettingsControlSection({
 
   // Unified Settings Draft synced from Firestore settings
   const [storeName, setStoreName] = useState(settings.storeName || 'GHANI-ONLINE STORE');
-  const [logoUrl, setLogoUrl] = useState(settings.logoUrl || OFFICIAL_LOGO_URL);
+  const [logoUrl, setLogoUrl] = useState(resolveSafeLogoUrl(settings.logoUrl));
   const [primaryColor, setPrimaryColor] = useState(settings.primaryColor || '#09090B');
   const [accentColor, setAccentColor] = useState(settings.accentColor || '#DC2626');
   const [backgroundColor, setBackgroundColor] = useState(settings.backgroundColor || '#FFFFFF');
@@ -194,7 +194,7 @@ export function AdminSettingsControlSection({
 
   useEffect(() => {
     setStoreName(settings.storeName || 'GHANI-ONLINE STORE');
-    setLogoUrl(settings.logoUrl || OFFICIAL_LOGO_URL);
+    setLogoUrl(resolveSafeLogoUrl(settings.logoUrl));
     setPrimaryColor(settings.primaryColor || '#09090B');
     setAccentColor(settings.accentColor || '#DC2626');
     setBackgroundColor(settings.backgroundColor || '#FFFFFF');
@@ -334,6 +334,13 @@ export function AdminSettingsControlSection({
                     type="text"
                     value={logoUrl}
                     onChange={(e) => setLogoUrl(e.target.value)}
+                    onBlur={(e) => {
+                      const val = e.target.value.trim();
+                      if (val && (val.startsWith('blob:') || val.startsWith('data:'))) {
+                        setLogoUrl(OFFICIAL_LOGO_URL);
+                        notify('Temporary preview/blob URLs are not permitted. Restored permanent store logo.', 'info');
+                      }
+                    }}
                     placeholder={OFFICIAL_LOGO_URL}
                     className="flex-1 px-3.5 py-2.5 rounded-lg border border-[#E4E4E7] text-sm"
                   />

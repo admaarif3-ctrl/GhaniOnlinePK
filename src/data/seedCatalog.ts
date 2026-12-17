@@ -9,7 +9,30 @@ import type {
   StoreSettings,
 } from '../types';
 
-export const OFFICIAL_LOGO_URL = '/assets/aistudio/logo.png_19439f91.jpg';
+export const OFFICIAL_LOGO_URL = '/assets/ghani-official-logo.jpg';
+
+export function resolveSafeLogoUrl(rawUrl?: string | null): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return OFFICIAL_LOGO_URL;
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('blob:') ||
+    lower.startsWith('data:') ||
+    lower.includes('localhost') ||
+    lower.includes('127.0.0.1') ||
+    lower.includes('ghanionlinepk.vercel.app') ||
+    lower.includes('ghanionlineshop') ||
+    lower.startsWith('/src/') ||
+    trimmed === '/assets/aistudio/logo.png_19439f91.jpg'
+  ) {
+    return OFFICIAL_LOGO_URL;
+  }
+  if (trimmed.startsWith('/assets/') || lower.startsWith('https://')) {
+    return trimmed;
+  }
+  return OFFICIAL_LOGO_URL;
+}
+
 export const HERO_BANNER_IMAGE = '/src/assets/images/hero_flagship_smartphones_1797408475834.jpg';
 
 export const STUDIO_GALLERY_IMAGES = [
